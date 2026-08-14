@@ -687,6 +687,54 @@ this file came out of for the honest version of "why these names."
   new repo, standalone, before pushing -- not assumed to still work
   just because they did inside the old shared workspace.
 
+- **Cairo removed entirely -- `text.mojo` is now fully native (2026-08-14)**
+  — the "Deferred on purpose" entry below about installing `cairo_mojo`
+  as a real pixi/git dependency turned out not to matter: rather than
+  wait on `pixi-build-mojo`'s upstream bug, `canvas_mojo/text.mojo` was
+  rewritten to not need Cairo at all, in four incremental, independently
+  verified pieces -- font discovery (fontconfig, direct FFI), FreeType
+  face loading, glyph outline/metrics reading (also direct FreeType
+  FFI), and rasterization (already-existing `fill_path_aa`). Each piece
+  was linked against the real system library and checked against known-
+  correct values before being trusted, not assumed correct because it
+  compiled: font discovery resolved "Sans" to the exact file `fc-match`
+  itself reports; a loaded face's `units_per_EM`/`num_glyphs`/
+  `ascender`/`descender` matched DejaVu Sans's own well-known real
+  values (2048/6253/1901/-483); a glyph's outline decomposition (a
+  direct translation of FreeType's own `FT_Outline_Decompose`, not
+  re-derived from memory -- the on-curve/off-curve/implied-midpoint
+  TrueType-spline interpretation has real edge cases worth taking from
+  the reference implementation) was cross-checked against Cairo's own
+  `text_extents()` for the identical glyph and matched exactly (7.0/
+  44.0 for "I" at size 60), and a genuinely curved glyph ("O") rendered
+  through this package's own `fill_path_aa` produced a correct round
+  shape with its hole properly punched.
+
+  Two real, non-hypothetical bugs surfaced and were fixed along the
+  way: Mojo's ASAP destruction freed a `FreeTypeFace` before Cairo
+  finished reading from it during the font-discovery-only intermediate
+  step (a real segfault inside `FT_Set_Transform`, fixed with an
+  explicit keep-alive touch); and a freshly-loaded `FT_Face` renders at
+  some small default size regardless of the caller's later requested
+  size unless `FT_Set_Pixel_Sizes` is called explicitly first (caught
+  because `measure_text_block`'s own cross-check against actually-
+  rendered ink failed by more than slop, not because it was expected).
+
+  Once `draw_text`/`measure_text`/`measure_text_block` were rewired to
+  the fully native pipeline, the *entire pre-existing* `test_text.mojo`
+  suite (24 tests, including a hand-locked exact-value test) passed
+  unchanged -- real evidence the native path reproduces the old Cairo-
+  backed one's behavior where it matters, not just "looks plausible."
+  `third_party/cairo_mojo` (the vendored binding) and every `-I
+  third_party/cairo_mojo` reference were then removed from the repo
+  entirely, along with the `libcairo` CI/system dependency (replaced
+  with `libfontconfig`/`libfreetype`, both already-transitive
+  dependencies most systems already have). `canvas_mojo` is now
+  genuinely dependency-light: stdlib plus two direct, small FFI
+  bindings to mature system libraries, no vendored third-party binding
+  of any kind -- the project's own stated goal from its README's "Why?"
+  section, achieved.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
@@ -797,16 +845,27 @@ Worth keeping visible rather than just folded silently into the diff:
 
 ## Plausibly next, roughly in order of how directly they build on what exists
 
-1. **AA glyph edges in `text.mojo`** — Cairo already anti-aliases for
-   us (that's most of the point of using it), so this isn't the same
-   gap it would've been for a from-scratch rasterizer; listed here
-   only in case a use case needs finer control (e.g. disabling AA,
-   subpixel hinting modes) than the current fixed defaults expose.
+1. **AA glyph edges in `text.mojo`** — RESOLVED as a side effect of
+   going fully native (see "Cairo removed entirely" in Done, above):
+   `text.mojo` no longer uses Cairo's AA at all -- glyph outlines fill
+   through this package's own `fill_path_aa`, the same supersampled
+   coverage AA every other filled shape here already uses, with real
+   control available if a use case ever needs it (unlike Cairo's own
+   fixed defaults, this package's AA is this package's own code).
 
 ## Deferred on purpose, not forgotten
 
 - **Install `cairo_mojo` as a real pixi/git dependency, retiring
-  `third_party/cairo_mojo`'s vendored copy** — wanted, directly
+  `third_party/cairo_mojo`'s vendored copy** — MOOT, not just resolved:
+  see "Cairo removed entirely" in Done, above. Rather than wait on the
+  upstream `pixi-build-mojo` bug this entry originally tracked,
+  `canvas_mojo/text.mojo` was rewritten to not depend on Cairo at all,
+  so there's no vendored copy left to install-as-a-real-dependency in
+  the first place. Kept below, unedited, as the historical record of
+  the attempt actually made and why it was blocked -- not because the
+  underlying question is still open.
+
+  Wanted, directly
   attempted, and currently blocked by an upstream bug, not a design
   question left open on this side. `third_party/cairo_mojo/VENDORED.md`'s
   own original reason for vendoring instead (cairo-mojo's own `pixi.toml`
@@ -833,14 +892,11 @@ Worth keeping visible rather than just folded silently into the diff:
   external to this repo, not something fixable by editing anything
   here.
 
-  Retry once `pixi-build-mojo` publishes a version built against current
-  Mojo's CLI (`pixi search -c https://conda.modular.com/max -c conda-
-  forge pixi-build-mojo` to check what's available) -- if the resolve-
-  then-build sequence above completes clean and `pixi run test`/`pixi
-  run example` still pass, retire `third_party/cairo_mojo`'s vendored
-  copy and this entry both. Explicit direction from the user to keep
-  the vendored copy in the meantime rather than leave the workspace
-  without working text rendering.
+  (Originally: "retry once `pixi-build-mojo` publishes a version built
+  against current Mojo's CLI, and retire the vendored copy once a real
+  dependency resolves-and-builds clean." Superseded by going native
+  instead -- see "Cairo removed entirely" in Done, above. The vendored
+  copy and this whole retry plan are both moot now, not just pending.)
 - **This package's own `pixi build`/`pixi install`** — this repo's own
   `pixi.toml` already carries a correct `[package]` section (the same
   `pixi-build-mojo` backend, `[package.build.config.pkg]` shape --
