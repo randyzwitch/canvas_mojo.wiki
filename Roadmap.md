@@ -623,8 +623,8 @@ this file came out of for the honest version of "why these names."
   valid, un-special-cased no-op copy; a `factor` that doesn't evenly
   divide both dimensions raises rather than silently truncating a
   partial edge block or rounding to a slightly wrong output size.
-- **`DrawTarget` (`canvas_mojo/draw_target.mojo`) + `SvgCanvas` (`canvas/
-  svg.mojo`)** -- a vector rendering backend for a downstream charting
+- **`DrawTarget` (`canvas_mojo/vector/draw_target.mojo`) + `SvgCanvas`
+  (`canvas_mojo/vector/svg.mojo`)** -- a vector rendering backend for a downstream charting
   layer, sitting alongside the raster `Canvas` one rather than
   replacing it. Motivated by a direct question raised against
   `downsample()` itself (the entry just above): does starting from a
@@ -659,8 +659,8 @@ this file came out of for the honest version of "why these names."
      since Mojo resolves a struct's entire method surface (and
      whatever those methods import) at the point the struct itself is
      declared, not lazily per call. This would have broken the
-     careful cairo-is-opt-in separation `canvas_mojo/text.mojo`'s own
-     docstring documents ("Text is the deliberate exception") for
+     careful cairo-is-opt-in separation `canvas_mojo/text/render.mojo`'s
+     own docstring documents ("Text is the deliberate exception") for
      every canvas user, not just the ones drawing text. Fixed by
      excluding `draw_text` from `DrawTarget` entirely -- see
      `draw_target.mojo`'s own module docstring for how a generic
@@ -691,8 +691,8 @@ this file came out of for the honest version of "why these names."
   standalone reproductions before touching real code, not discovered
   by trial and error against the real module graph.
 
-  `TextAlign` moved out of `canvas_mojo/text.mojo` into its own `canvas/
-  text_align.mojo` as part of this -- it was always a plain, cairo-
+  `TextAlign` moved out of `canvas_mojo/text/render.mojo` into its own
+  `canvas_mojo/text/text_align.mojo` as part of this -- it was always a plain, cairo-
   free `Int`-wrapping struct, just previously defined inside a module
   whose own top-level import list pulled in `cairo_mojo` regardless.
   `canvas_mojo.text` re-exports it (`from canvas_mojo.text_align import
@@ -773,8 +773,8 @@ this file came out of for the honest version of "why these names."
 - **Cairo removed entirely -- `text.mojo` is now fully native (2026-08-14)**
   — the "Deferred on purpose" entry below about installing `cairo_mojo`
   as a real pixi/git dependency turned out not to matter: rather than
-  wait on `pixi-build-mojo`'s upstream bug, `canvas_mojo/text.mojo` was
-  rewritten to not need Cairo at all, in four incremental, independently
+  wait on `pixi-build-mojo`'s upstream bug, `canvas_mojo/text/render.mojo`
+  was rewritten to not need Cairo at all, in four incremental, independently
   verified pieces -- font discovery (fontconfig, direct FFI), FreeType
   face loading, glyph outline/metrics reading (also direct FreeType
   FFI), and rasterization (already-existing `fill_path_aa`). Each piece
@@ -817,6 +817,52 @@ this file came out of for the honest version of "why these names."
   bindings to mature system libraries, no vendored third-party binding
   of any kind -- the project's own stated goal from its README's "Why?"
   section, achieved.
+- **Module layout reorganized into subpackages (2026-08-16)** — the
+  package had grown to 17 flat top-level files (6,474 lines) with only
+  `io/` split out as a subpackage, purely as an artifact of building
+  incrementally rather than a deliberate layout; reorganized before
+  recommending end users try the package, while there are still no
+  external consumers to break. Grouped by real, verified `import`
+  dependency shape, not guessed: `text/` (`render.mojo` -- renamed
+  from `text.mojo` to avoid the `canvas_mojo.text.text` stutter its
+  old name would've produced as a subpackage member --, `text_align.
+  mojo`, `font_discovery.mojo`, `freetype_face.mojo`, `glyph_outline.
+  mojo`, `bidi.mojo`; six files, ~2,200 lines, nothing outside this
+  group ever depended back into it) and `vector/` (`svg.mojo`,
+  `draw_target.mojo`, same one-directional shape). `buffer.mojo`/
+  `path.mojo`/`primitives.mojo` stay flat at the top level deliberately
+  -- confirmed via direct probe that they form a genuine three-way
+  circular import already (`buffer` -> `path`/`primitives`, `path` ->
+  `primitives`/`buffer`, `primitives` -> `buffer`), and separately
+  confirmed via a throwaway two-package probe that Mojo tolerates
+  circular imports across subpackage boundaries too (not just within
+  one package) -- so the flat placement is a deliberate "this is
+  genuinely one cohesive raster engine" call, not a limitation forced
+  by the language.
+
+  `canvas_mojo/__init__.mojo`'s existing curated re-export list (an
+  explicit, fully-spelled-out name list -- this project doesn't use
+  wildcard imports anywhere, confirmed by grep before relying on that
+  as a description of its own style) already meant most of this move
+  is invisible to a caller doing `from canvas_mojo import Canvas`;
+  only the module *paths* changed, not the paths a normal caller
+  already goes through. `io.*`/`SvgCanvas`/`DrawTarget` were, and
+  remain, reached via their own explicit submodule path rather than
+  the top-level facade -- confirmed that's already how every real call
+  site in this repo uses them (never the shallow `from canvas_mojo.io
+  import write_bmp` `io/__init__.mojo` technically also offered), so
+  that stray, inconsistent, actually-unused re-export was removed
+  rather than kept or extended to match.
+
+  Verified mechanically, not just "moved files and hoped": every
+  internal `from canvas_mojo.X import Y` (across source, `tests/`,
+  `examples/`) and every prose file-path mention in a docstring/
+  comment were updated -- cross-package references got their full new
+  path, same-subpackage references kept their bare filename (still
+  accurate and unambiguous for a file's own sibling). Full suite (240
+  tests) and `pixi run example` both passed clean immediately after,
+  with zero behavior changes anywhere -- this was a pure file-layout
+  and import-path change.
 
 ## Bugs found and fixed along the way
 
@@ -942,7 +988,7 @@ Worth keeping visible rather than just folded silently into the diff:
   `third_party/cairo_mojo`'s vendored copy** — MOOT, not just resolved:
   see "Cairo removed entirely" in Done, above. Rather than wait on the
   upstream `pixi-build-mojo` bug this entry originally tracked,
-  `canvas_mojo/text.mojo` was rewritten to not depend on Cairo at all,
+  `canvas_mojo/text/render.mojo` was rewritten to not depend on Cairo at all,
   so there's no vendored copy left to install-as-a-real-dependency in
   the first place. Kept below, unedited, as the historical record of
   the attempt actually made and why it was blocked -- not because the
