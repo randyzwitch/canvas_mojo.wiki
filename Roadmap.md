@@ -38,21 +38,99 @@ this file came out of for the honest version of "why these names."
   bounds into a "default" rect the way the single-rect version did;
   that's `in_bounds`' job alone, checked separately by `set_pixel`.
 - **`io/bmp.mojo`** — write-only, uncompressed 24-bit BMP.
-- **`io/png.mojo`** — write-only PNG, also stdlib-only: hand-rolled
-  CRC-32 and Adler-32 (each independently verified against zlib's own
-  output on the same byte sequences), DEFLATE's "stored" (uncompressed)
-  block type instead of real LZ77/Huffman compression -- same
-  "trivial to verify, don't need small files" tradeoff BMP already
-  made, PNG's only real advantage here being that it actually
-  previews in most viewers, unlike BMP. Verified two ways: a tiny 2x1
-  canvas's *entire* output file (75 bytes) matched an independently
-  computed reference byte-for-byte, and separately, a real
-  `zlib.decompress` successfully decoded a written file's IDAT
-  stream back to the exact original scanline bytes (which also
-  transitively confirms the Adler-32 trailer, since `zlib.decompress`
-  verifies it internally). Proved the reference-bytes test is
-  load-bearing by corrupting the CRC-32 polynomial constant and
+- **`io/png.mojo`** — PNG read *and* write, stdlib-only both
+  directions. `write_png`: hand-rolled CRC-32 and Adler-32 (each
+  independently verified against zlib's own output on the same byte
+  sequences), DEFLATE's "stored" (uncompressed) block type instead of
+  real LZ77/Huffman compression -- same "trivial to verify, don't need
+  small files" tradeoff BMP already made, PNG's only real advantage
+  here being that it actually previews in most viewers, unlike BMP.
+  Verified two ways: a tiny 2x1 canvas's *entire* output file (75
+  bytes) matched an independently computed reference byte-for-byte,
+  and separately, a real `zlib.decompress` successfully decoded a
+  written file's IDAT stream back to the exact original scanline bytes
+  (which also transitively confirms the Adler-32 trailer, since
+  `zlib.decompress` verifies it internally). Proved the reference-bytes
+  test is load-bearing by corrupting the CRC-32 polynomial constant and
   confirming the right tests fail, then restoring.
+
+  `read_png` (2026-08-16), added later, has no "stored blocks only"
+  shortcut available to it -- a *reader* has to handle whatever a real
+  encoder actually produced, so it depends on the new `io/deflate.mojo`
+  (see its own entry below) for genuine LZ77+Huffman decompression, not
+  just stored blocks. Handles color types 0/2/4/6 (grayscale, truecolor,
+  grayscale+alpha, truecolor+alpha) at 8-bit depth, non-interlaced --
+  indexed/palette color, other bit depths, and Adam7 interlacing all
+  raise a clear, specific error rather than silently misreading pixels
+  (a deliberate v1 scope: what the overwhelming majority of real-world
+  PNGs, including every one this package's own `write_png` produces,
+  actually are). Every chunk's CRC-32 and the decompressed stream's own
+  Adler-32 are checked against the file's own trailing bytes, so a
+  corrupted or truncated file is rejected explicitly. An alpha channel
+  is flattened onto white via `Canvas.set_pixel`'s own existing
+  `blend_over` on read, since `Canvas` has no per-pixel alpha storage
+  of its own to preserve it in (already-documented architectural fact,
+  not a new limitation). Verified against 5 real-world-shaped test
+  PNGs (all five PNG filter types across genuinely `zlib.compress()`-
+  produced data, not just this package's own writer), a full write_png
+  -> read_png round trip, and explicit error-path tests (corrupted
+  CRC, truncated file, non-PNG signature) -- see
+  `canvas_mojo/tests/test_png.mojo`.
+- **`io/deflate.mojo`** (2026-08-16) — native DEFLATE decompression
+  (RFC 1951), a direct translation of zlib's own `puff.c` reference
+  decoder (Mark Adler's "unambiguous way to specify the deflate
+  format") rather than independently re-derived from the RFC alone --
+  same reasoning as translating FreeType's `FT_Outline_Decompose`
+  faithfully instead of re-deriving TrueType outline decoding: DEFLATE
+  is a closed, formally specified, decades-stable algorithm, exactly
+  the kind of thing this package already builds from spec elsewhere.
+  Handles all three DEFLATE block types (stored, fixed Huffman,
+  dynamic Huffman) and multi-block streams. Verified against real
+  `zlib.compress()` output, not just "translated carefully and hoped":
+  each block type separately round-tripped back to its exact original
+  bytes, including a 178,000-byte genuinely-dynamic-Huffman stream and
+  a 200,000-byte multi-block stored stream via probe, formalized as 5
+  tests in `canvas_mojo/tests/test_deflate.mojo`. This is what makes
+  `read_png` (see `io/png.mojo`'s own entry, above) able to decode
+  whatever a real-world PNG encoder actually produced, not just this
+  package's own uncompressed output.
+- **RTL/bidi text support -- `bidi.mojo`** (2026-08-14) — a practical
+  partial implementation of the Unicode Bidirectional Algorithm
+  (UAX #9): codepoint classification (strong-L/strong-R/weak-neutral/
+  weak-number by Unicode range -- Hebrew, Arabic and its presentation
+  forms), paragraph base-level detection, embedding-level resolution
+  (digits get their own even/LTR level, distinct from generic
+  neutrals, so digit runs inside RTL text don't get reversed), rule L2
+  (nested run reversal) and rule L4 (mirroring paired characters like
+  parens/brackets when they land in a reversed run). `text.mojo`'s
+  `draw_text`/`measure_text` route every string through `bidi.mojo`'s
+  `visual_order` before layout, so RTL text (and mixed LTR/RTL text)
+  renders and measures correctly with no separate API -- a caller
+  writing Hebrew or Arabic just calls `draw_text` the same way they'd
+  call it for English. A real, non-hypothetical bug caught and fixed
+  along the way: a one-sided "neutral inherits the preceding strong
+  run's level" rule pulled a boundary space between an RTL word and
+  surrounding LTR text into the wrong run's reversal (doubling a gap
+  on one side, closing it on the other); fixed by resolving neutral
+  runs against *both* neighbors (same level on both sides -> that
+  level, different levels -> the paragraph's own base level), with a
+  regression test locking that exact case in.
+- **CJK / font-fallback support** (2026-08-14) — `resolve_font_file_
+  for_char` (`font_discovery.mojo`) asks fontconfig for a font that
+  actually has a given codepoint (via `FC_CHARSET`), rather than
+  trusting whatever font a plain family/slant/weight match returns;
+  `text.mojo`'s `_resolve_glyph` checks the primary face first (a
+  cheap `FT_Get_Char_Index`-only `has_glyph` check) and only falls back
+  to a fresh face from fontconfig's charset-constrained match when the
+  primary font actually lacks the glyph -- e.g. DejaVu Sans (this
+  package's usual default) has no CJK glyphs and renders them as
+  `.notdef` "tofu" boxes without this. No fonts are bundled with this
+  package -- font discovery/fallback both depend entirely on whatever
+  fonts are already installed on the end user's own machine, the same
+  as `font_discovery.mojo`'s base case did before this. Verified with
+  the real contrasting case fontconfig actually reports on the CI/dev
+  environment (a snowman glyph DejaVu Sans lacks but a fallback font
+  has), not a hypothetical.
 - **`primitives.mojo`**:
   - `draw_line` — Bresenham.
   - `draw_rect` / `fill_rect` — stroke and fill, axis-aligned.
