@@ -2,11 +2,12 @@
 
 What exists, what's deliberately deferred, and what's plausibly left
 for `canvas_mojo` as a general-purpose raster/drawing library — not
-`dataviz_mojo`-specific concerns (axes, scales, chart types), which
-belong in that sibling package, built on top of whatever's here (as of
-2026-08-13, still inside the combined `graphics` workspace; this
-package itself split out into its own repo that day -- see this file's
-own "Split into its own standalone repo" entry, in Done, below).
+chart-specific concerns (axes, scales, chart types), which belong in
+whatever higher-level charting layer gets built on top of whatever's
+here (as of 2026-08-13, still inside the combined `graphics`
+workspace; this package itself split out into its own repo that day
+-- see this file's own "Split into its own standalone repo" entry, in
+Done, below).
 
 No external reference API this tracks against — see the conversation
 this file came out of for the honest version of "why these names."
@@ -147,9 +148,10 @@ this file came out of for the honest version of "why these names."
   `Float64` in, `Point` out). Still deliberately minimal beyond that
   one fixed pipeline: no general matrix composition, no "map this data
   range onto this pixel range" convenience constructor -- that
-  domain/range awareness belongs one layer up, in `dataviz`'s eventual
-  scale types, which will compute a `Transform2D`'s scale/translate
-  from a domain and range. `scale_y` is commonly negative in real use:
+  domain/range awareness belongs one layer up, in whatever scale types
+  a higher-level charting layer eventually provides, which would
+  compute a `Transform2D`'s scale/translate from a domain and range.
+  `scale_y` is commonly negative in real use:
   pixel-space y increases downward, data-space y conventionally
   increases upward, so flipping a chart's vertical axis is exactly
   what a negative `scale_y` does -- see `examples/transform.mojo` for
@@ -264,7 +266,7 @@ this file came out of for the honest version of "why these names."
   **`measure_text_block`/`TextBlockBounds`** expose that same rotated-
   bounding-box math (the part that decides how big `draw_text`'s
   scratch surface needs to be) as its own public, non-drawing query --
-  the concrete gap for a `dataviz` axis-label layer: `measure_text`
+  the concrete gap for a chart-axis-label layer: `measure_text`
   alone only measures one unrotated line, but a rotated or multi-line
   tick label's actual on-canvas footprint (needed to size a chart's
   margin, or check whether two labels would overlap) isn't derivable
@@ -400,7 +402,7 @@ this file came out of for the honest version of "why these names."
   `fill_*` primitive retrofitted with a gradient variant --
   `fill_circle_gradient`/`fill_ellipse_gradient`/`fill_polygon_gradient`
   are easy to add later if something concrete needs one, not built
-  speculatively now; these two cover the actual dataviz cases
+  speculatively now; these two cover the actual chart-rendering cases
   (bar/area fills) this exists for. Only "pad" extend behavior is
   supported (a point beyond either endpoint gets that endpoint's own
   color, clamped -- not tiled/mirrored the way real gradient APIs also
@@ -437,7 +439,7 @@ this file came out of for the honest version of "why these names."
   Deliberately the simple single-circle form (center + radius), not
   the general two-circle "off-center focal point, focal point has its
   own radius" gradient SVG/Cairo/HTML5 Canvas also offer -- that
-  generality mostly exists to fake a lit-sphere look, not a dataviz
+  generality mostly exists to fake a lit-sphere look, not a chart
   need identified so far (bubble/donut centers, a radial legend
   swatch, all want a plain concentric gradient); easy to widen later.
   `radius == 0.0` is handled as a documented degenerate case (resolves
@@ -455,7 +457,8 @@ this file came out of for the honest version of "why these names."
   (a bare curved boundary), `fill_arc`/`fill_arc_aa` (a solid
   pie-slice wedge), `fill_ring_sector`/`fill_ring_sector_aa` (a donut/
   ring segment) -- closing the one concrete gap identified when
-  scoping `dataviz` against `canvas`: pie/donut charts need wedge and
+  scoping a charting layer's needs against what `canvas` itself
+  provides: pie/donut charts need wedge and
   ring-segment shapes, and without a native arc, building one meant
   hand-approximating with cubic Beziers (see `gradient.mojo`'s example,
   which does exactly that for a full circle). `_arc_points` instead
@@ -594,11 +597,11 @@ this file came out of for the honest version of "why these names."
 - **`downsample()`** (`canvas_mojo/resize.mojo`) -- box-filter shrink a
   Canvas by an integer factor, each output pixel the rounded mean of
   its `factor x factor` source block. Built for a concrete problem
-  raised against `dataviz`'s own example output ("the text looks
-  fuzzy"), and refined once by real pushback rather than shipped on
-  the first idea: the first attempt just rendered `dataviz` examples
-  onto a bigger canvas (`Theme.scale`, see dataviz_mojo/ROADMAP.md) and
-  left the *output file* that much bigger too -- which only looks
+  raised against a downstream chart-rendering example's own output
+  ("the text looks fuzzy"), and refined once by real pushback rather
+  than shipped on the first idea: the first attempt just rendered
+  chart examples onto a bigger canvas at render time and left the
+  *output file* that much bigger too -- which only looks
   sharper in a viewer that happens to scale the larger file back down
   to fit some display area, not a real per-pixel quality improvement,
   and does nothing for a viewer that shows images at native pixel
@@ -621,21 +624,21 @@ this file came out of for the honest version of "why these names."
   divide both dimensions raises rather than silently truncating a
   partial edge block or rounding to a slightly wrong output size.
 - **`DrawTarget` (`canvas_mojo/draw_target.mojo`) + `SvgCanvas` (`canvas/
-  svg.mojo`)** -- a vector rendering backend for `dataviz`, sitting
-  alongside the raster `Canvas` one rather than replacing it.
-  Motivated by a direct question raised against `downsample()` itself
-  (the entry just above): does starting from a raster foundation and
-  patching resolution/sharpness problems onto it (`Theme.scale`,
-  `downsample()`) just push a problem downstream that an SVG-based
-  design would never have had in the first place, since a vector
-  format has no fixed pixel grid to lose sharpness at? The honest
-  answer was yes for the sharpness problem specifically, but no for
-  the whole raster investment -- `canvas`'s own AA/path-fill/gradient/
-  clip engineering isn't wasted, it's just not the only backend
-  `dataviz` renders through anymore.
+  svg.mojo`)** -- a vector rendering backend for a downstream charting
+  layer, sitting alongside the raster `Canvas` one rather than
+  replacing it. Motivated by a direct question raised against
+  `downsample()` itself (the entry just above): does starting from a
+  raster foundation and patching resolution/sharpness problems onto it
+  (scaled rendering, `downsample()`) just push a problem downstream
+  that an SVG-based design would never have had in the first place,
+  since a vector format has no fixed pixel grid to lose sharpness at?
+  The honest answer was yes for the sharpness problem specifically,
+  but no for the whole raster investment -- `canvas`'s own AA/path-
+  fill/gradient/clip engineering isn't wasted, it's just not the only
+  backend a downstream charting layer would render through anymore.
 
-  `DrawTarget` is a trait covering exactly the six shape primitives
-  `dataviz_mojo/plot.mojo` actually calls (`fill_rect`, `draw_line_aa`,
+  `DrawTarget` is a trait covering exactly the six shape primitives a
+  chart-rendering core actually needs (`fill_rect`, `draw_line_aa`,
   `fill_circle_aa`, `fill_arc_aa`, `stroke_path_aa`, `fill_path_aa`) --
   `Canvas` (`canvas_mojo/buffer.mojo`) conforms via six thin methods that
   delegate to the exact free functions every existing call site
@@ -660,8 +663,10 @@ this file came out of for the honest version of "why these names."
      docstring documents ("Text is the deliberate exception") for
      every canvas user, not just the ones drawing text. Fixed by
      excluding `draw_text` from `DrawTarget` entirely -- see
-     `_TextRequest` in dataviz_mojo/ROADMAP.md's own entry for how text
-     gets handled generically without this.
+     `draw_target.mojo`'s own module docstring for how a generic
+     chart-rendering core built on top of it can still handle text
+     without this trait (collecting it as plain data instead of
+     drawing it inline through the trait).
   2. Before landing on the "text isn't in the trait" fix, a move-in/
      move-out wrapper struct (`RasterTarget`, holding an owned
      `Canvas`, meant to keep `canvas_mojo/buffer.mojo` itself untouched)
@@ -698,9 +703,9 @@ this file came out of for the honest version of "why these names."
   path (`M center L start A r,r 0 large-arc-flag,1 end Z`) with no
   sign flip for the sweep direction -- SVG's own coordinate space is
   y-down by default, the same as `canvas`'s, so increasing angle
-  already sweeps clockwise in both (see dataviz_mojo/ROADMAP.md's own
-  `Mark.ARC` entry, which confirmed this same fact for the raster
-  path). `stroke_path_aa`/`fill_path_aa` convert `Path.commands`
+  already sweeps clockwise in both (the same fact already confirmed
+  for the raster path, in this package's own `fill_arc_aa`).
+  `stroke_path_aa`/`fill_path_aa` convert `Path.commands`
   directly to an SVG `d` string (`_MOVE_TO`/`_LINE_TO`/`_QUAD_TO`/
   `_CUBIC_TO`/`_CLOSE` map one-for-one onto `M`/`L`/`Q`/`C`/`Z`, both
   using absolute coordinates already -- no coordinate-system
@@ -721,9 +726,9 @@ this file came out of for the honest version of "why these names."
   exact-string match against it, not assumed), and the large-arc-flag
   boundary (a span > pi, deliberately not exactly pi -- an exact-pi
   wedge is an ambiguous edge case not worth pinning down a test to).
-  Extended for `fill_ring_sector_aa` (donut wedges, added for
-  dataviz's own donut-chart feature -- see dataviz_mojo/ROADMAP.md's own
-  entry) the identical way: hand-derived quarter- and wide-wedge
+  Extended for `fill_ring_sector_aa` (donut wedges, added for a
+  downstream donut-chart feature) the identical way: hand-derived
+  quarter- and wide-wedge
   endpoint coordinates for a ring instead of a full wedge, including
   the same large-arc-flag boundary check on both the inner and outer
   arc. See "Bugs found and fixed along the way" below for a real
@@ -732,13 +737,13 @@ this file came out of for the honest version of "why these names."
 
 - **Split into its own standalone repo (2026-08-13)** — `canvas_mojo`
   moved out of the combined `graphics` pixi workspace it started in
-  (alongside its own sibling `dataviz_mojo`, still there for now) into
+  (alongside a sibling charting package, still there for now) into
   `github.com/randyzwitch/canvas_mojo`, its own git repo with its own
   `pixi.toml`/CI. First step toward this: renaming the folder itself
   from plain `canvas` to `canvas_mojo` inside the shared workspace
   (recorded in this file's own entries above, before the split), so
   the folder was already named the way its own repo would be by the
-  time the actual `mv` happened. `dataviz_mojo` stays inside the
+  time the actual `mv` happened. The sibling package stays inside the
   `graphics` workspace for now (referencing this repo the same way it
   always has, no import changes needed) -- splitting it out too is a
   separate, not-yet-scheduled step.
@@ -837,11 +842,11 @@ Worth keeping visible rather than just folded silently into the diff:
   needs to matter at all: `_format_svg_float` rounds every coordinate/
   width/size `SvgCanvas` emits to a fixed 3 decimal places (millipixel
   precision, far finer than any real display renders, so nothing
-  visible is lost) before turning it into a string, the same fix
-  `dataviz_mojo/scale.mojo`'s own `_format_fixed` already used for a
-  different symptom of the same underlying "don't trust `String
-  (Float64)`'s own drift" lesson. Also incidentally cleans up
-  `Mark.ARC`'s own wedge output (see dataviz_mojo/ROADMAP.md): a value that
+  visible is lost) before turning it into a string, the same category
+  of fixed-precision-rounding fix used elsewhere for a different
+  symptom of the same underlying "don't trust `String(Float64)`'s own
+  drift" lesson. Also incidentally cleans up wedge output for any
+  caller drawing angle-derived arcs through this package: a value that
   used to print as `219.99999999999997` (`pi`'s own finite
   representation leaking through two wedges meant to meet at exactly
   the same point) now rounds to the correct, clean `220.000` both
@@ -916,8 +921,8 @@ Worth keeping visible rather than just folded silently into the diff:
   `[codepoint=...]`/`[grapheme=...]` instead depending on intent. `pixi
   run test`/`pixi run example` both confirmed clean afterward (this was
   the *only* break the upgrade caused across the whole workspace,
-  including the `dataviz` package and the `cairo_mojo` FFI bindings --
-  the latter's own long-standing `MutExternalOrigin`-deprecation
+  including the sibling charting package and the `cairo_mojo` FFI
+  bindings -- the latter's own long-standing `MutExternalOrigin`-deprecation
   warnings, mentioned elsewhere in this file, are still just warnings
   in 1.0.0 stable, not yet a break).
 
@@ -1014,7 +1019,8 @@ Worth keeping visible rather than just folded silently into the diff:
   comes back, not the core `Color` type.
 - **Non-rectangular clipping** (clip to an arbitrary path/polygon, not
   just `push_clip`'s axis-aligned rect). Considered directly against
-  the "solid dataviz foundation" question, not just left unexamined:
+  the "solid chart-rendering foundation" question, not just left
+  unexamined:
   a plot area -- the thing a clip actually exists to protect, keeping
   a line/bar/area series from drawing past its own axes -- is
   overwhelmingly rectangular in real charts; the primitives that
@@ -1033,7 +1039,8 @@ Worth keeping visible rather than just folded silently into the diff:
   or background layer into a main chart). Deliberately *not* wrapped
   in a dedicated function: `Canvas` is `Copyable` and already exposes
   `get_pixel`/`set_pixel` publicly, so this is a direct few-line loop
-  any caller (this module or `dataviz`) can already write today,
+  any caller (this module or a downstream charting layer) can already
+  write today,
   nested `for`/`set_pixel(dst_x+x, dst_y+y, src.get_pixel(x,y))` --
   the same "don't build a wrapper for something already trivially
   expressible" reasoning `Transform2D`'s own docstring gives for not
@@ -1046,8 +1053,9 @@ Worth keeping visible rather than just folded silently into the diff:
   but nothing here promotes them today: real hit-testing in a chart
   is overwhelmingly a data-space question ("which data point is
   nearest the cursor," answered against the chart's own scales) that
-  a `dataviz` layer already has everything it needs to answer without
-  ever touching a rendered raster, not a canvas-level concern to
+  a downstream charting layer already has everything it needs to
+  answer without ever touching a rendered raster, not a canvas-level
+  concern to
   design speculatively ahead of a concrete interactive use case.
 - **Marker/symbol shape presets** (star, cross, diamond, triangle --
   common scatter-plot marker shapes beyond a plain circle). Considered
@@ -1057,16 +1065,17 @@ Worth keeping visible rather than just folded silently into the diff:
   cross) with no new canvas-level math behind any of them, unlike
   every primitive actually built this session (each needed its own
   real geometry or coverage algorithm). A marker preset library is a
-  convenience/vocabulary layer, and `dataviz` is what should own that
-  vocabulary -- it's the one that knows which marker set an actual
-  chart type wants, not `canvas` guessing ahead of time.
+  convenience/vocabulary layer that belongs one layer up, in whatever
+  charting library gets built on top of this -- it's the one that
+  knows which marker set an actual chart type wants, not `canvas`
+  guessing ahead of time.
 - **Selectable line joins/caps for hard-edged strokes** (miter/bevel/
   round, the way SVG/Canvas stroke APIs expose them). Not built:
   `draw_polyline_aa`/`draw_polygon_aa`'s per-sample "minimum distance
   across all segments" coverage test already produces a round-join-
   like result implicitly, with no join parameter needed, and thick
   hard-edged strokes with sharp/beveled corners haven't come up as a
-  concrete dataviz need (thick stroked lines in charts are more often
+  concrete chart-rendering need (thick stroked lines in charts are more often
   reached via `fill_path`/`fill_path_aa` -- a filled ribbon shape --
   than via a literal wide stroked polyline with a chosen join style).
   Real, isolable feature if a concrete need shows up later, not
@@ -1088,10 +1097,11 @@ Worth keeping visible rather than just folded silently into the diff:
 ## Explicitly out of scope for `canvas`
 
 Anything chart-shaped — axes, scales, legends, series types, figure
-layout. That's `dataviz`, and it depends on `canvas`, never the
-reverse (see the repo root `README.md`).
+layout. That's a higher-level charting library's job, built on top of
+`canvas` and depending on it, never the reverse (see the repo root
+`README.md`).
 
-## Foundation review: is this enough for `dataviz`?
+## Foundation review: is this enough to build a charting library on?
 
 Asked explicitly, not left implicit, at the end of a session spent
 working through every "somewhat open" problem until none were left
@@ -1102,16 +1112,16 @@ documented "yes" this round: `canvas` can now fill *any* shape it can
 describe -- convex or not, self-intersecting or not, straight-edged or
 curved, hard-edged or antialiased, flat or gradient-filled (linear or
 radial), correctly hole-punched or union-merged depending on winding
-rule -- which is the actual precondition for a `dataviz` layer to
-render bar/line/area/scatter/pie/donut charts, stacked and overlapping
-regions, and gradient-shaded fills without ever needing to drop back
-down into raw pixel manipulation itself. Text can be measured,
-aligned, rotated, and multi-line-laid-out, and now its rotated
-footprint can be *known before drawing* (`measure_text_block`) --
-exactly what axis-tick-label placement needs. Every deferred item
+rule -- which is the actual precondition for a higher-level charting
+layer to render bar/line/area/scatter/pie/donut charts, stacked and
+overlapping regions, and gradient-shaded fills without ever needing to
+drop back down into raw pixel manipulation itself. Text can be
+measured, aligned, rotated, and multi-line-laid-out, and now its
+rotated footprint can be *known before drawing* (`measure_text_block`)
+-- exactly what axis-tick-label placement needs. Every deferred item
 above was considered and rejected for a concrete reason (usually:
 already directly expressible with what exists, or genuinely belongs
-one layer up in `dataviz` itself, which knows its own chart
-vocabulary), not because it ran out of turn budget -- if `dataviz`
-work surfaces a real need for one of them, that's the signal to build
-it then, not a sign this review missed something.
+one layer up in a charting library itself, which knows its own chart
+vocabulary), not because it ran out of turn budget -- if that kind of
+downstream work surfaces a real need for one of them, that's the
+signal to build it then, not a sign this review missed something.
