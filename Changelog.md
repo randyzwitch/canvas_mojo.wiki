@@ -933,6 +933,55 @@ this file came out of for the honest version of "why these names."
   (replacing FreeType there too) is the natural next step, not done in
   this same change.
 
+- **FreeType removed entirely** (2026-08-17) — the natural next step
+  from the entry directly above, done as its own follow-up change:
+  `glyph_outline.mojo` rewritten from a FreeType FFI binding to a thin
+  adapter over `ttf.mojo`'s own `TTFFace`, `render.mojo` switched from
+  `FreeTypeFace` to `TTFFace` throughout, and `freetype_face.mojo`
+  deleted outright once a grep confirmed nothing else imported it.
+  `pixi.toml`'s `freetype` dependency line removed from both `[package.
+  host-dependencies]` and `[package.run-dependencies]`; CI's font-
+  install steps (Linux `apt-get`, macOS `brew`) dropped `libfreetype6`/
+  `freetype` accordingly, keeping only the test-fixture font packages.
+  `fontconfig` is now this package's *only* remaining direct FFI
+  dependency (font discovery alone) -- glyph parsing and rasterization
+  are both fully native Mojo, no FreeType, no Cairo, no other
+  third-party font/rendering engine anywhere in the pipeline. Two new
+  `TTFFace` methods made the swap possible: `set_pixel_size`/`scale()`
+  (raising the same "no unset-size default to silently trust" way the
+  old `FreeTypeFace` did) and `RawGlyphOutline.bounding_box()` (scans
+  the decoded outline's own points for `GlyphMetrics`' ink bbox, the
+  same value FreeType used to hand back from its own glyph-slot
+  metrics).
+
+  Confirmed real, expected glyph-metric differences from the swap, not
+  just tolerated them: FreeType's default hinting rounds thin stems
+  (like capital "I"'s single vertical stroke) to whole pixels for
+  on-screen crispness; the unhinted native path never does that, so
+  the two produce measurably different (not just imprecise) width/
+  height/advance numbers for the same glyph at the same size. Every
+  test asserting exact hinted-FreeType values was re-measured against
+  the native path via direct probe rather than guessed at by hand (a
+  first mental-math attempt at one expected value was itself wrong,
+  caught only by actually running the probe -- the same "verify, don't
+  guess" lesson this project has hit before) -- e.g. `measure_text("I",
+  24.0)` moved from FreeType-hinted `width=3.0`/`height=18.0`/
+  `advance≈7.0` to native, exactly-representable `width=2.3671875`/
+  `height=17.49609375`/`advance=7.078125` (exact, not rounded, because
+  DejaVu Sans's `unitsPerEm=2048` is a power of two, so `raw_units *
+  pixel_size / 2048` always lands on an exact `Float64` value). Full
+  suite (249 tests) and all 16 examples verified passing after the
+  swap, plus a manual visual check: `examples/out_text.bmp` hand-
+  converted to PNG (this environment has no PIL/ImageMagick/ffmpeg --
+  a from-scratch BMP-parser + PNG-encoder using only Python's stdlib
+  `struct`/`zlib`) and inspected directly, confirming correct RTL
+  Hebrew/Arabic rendering, rotation, multi-line, alignment, and font
+  fallback all still rendered correctly through the new path. An
+  unplanned but welcome side effect: `test_text.mojo` alone dropped
+  from roughly 23s to roughly 2s with FreeType's FFI/`dlopen` overhead
+  gone -- the whole suite runs noticeably faster now, not just the
+  same speed with one less dependency.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
