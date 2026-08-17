@@ -847,6 +847,92 @@ this file came out of for the honest version of "why these names."
   with zero behavior changes anywhere -- this was a pure file-layout
   and import-path change.
 
+- **`text/ttf.mojo`** (2026-08-17) — a native TrueType (`sfnt`/`glyf`)
+  font file parser, reading a font file's own binary tables (table
+  directory, `head`, `maxp`, `hhea`, `hmtx`, `cmap`, `glyf`, `loca`)
+  directly rather than linking FreeType -- the second of the two
+  remaining FFI dependencies (the other, fontconfig, stays linked; see
+  this entry's own "Deliberately scoped" section below for why the two
+  aren't equally worth replacing). Same "translate the real spec
+  faithfully" methodology already used for FreeType's own
+  `FT_Outline_Decompose` and zlib's own `puff.c`: every field offset
+  and decode algorithm was transcribed directly from Microsoft's
+  OpenType 1.9.1 specification, not guessed at or reconstructed from
+  memory.
+
+  Deliberately scoped, matching this package's own established v1-
+  scope pattern (`io/png.mojo`'s own precedent): TrueType (`glyf`)
+  outlines only -- a CFF/OpenType-CFF font (`sfntVersion` `'OTTO'`)
+  raises a clear, specific error rather than being silently misread,
+  real addressable scope if a concrete font needs it, not attempted
+  speculatively ahead of one. No hinting -- FreeType's own hinting
+  bytecode interpreter is a large, separate subsystem, skipped on
+  purpose (hinting mostly matters for crisp rendering at small pixel
+  sizes on non-antialiased displays; every glyph this package renders
+  already goes through `fill_path_aa`'s own supersampled AA, which
+  makes unhinted outlines look correct at chart-relevant sizes --
+  confirmed directly, not assumed, see the verification paragraph
+  below). Variable fonts aren't specially handled but don't need to
+  be: `glyf`/`loca` hold the default (non-varied) instance regardless,
+  read automatically by simply never touching `gvar`'s own per-
+  instance deltas. Composite glyphs (accented characters built from a
+  base glyph + mark, e.g. "é") are supported, including the
+  scale/2x2-transform component flags; point-matching placement mode
+  is not (every composite glyph actually encountered during
+  verification used the far more common xy-offset mode) and raises a
+  clear error if hit.
+
+  fontconfig, by contrast, stays linked rather than getting the same
+  treatment -- a deliberate distinction, not an inconsistency:
+  FreeType's job here is parsing a closed, formally specified,
+  decades-stable binary format, the same character of problem as
+  DEFLATE/PNG; fontconfig's job is an open-ended, continuously-
+  updated, OS/distro-specific convention (font directory layouts, an
+  XML substitution/aliasing rule engine, per-language fallback chains
+  refined by the whole desktop Linux ecosystem for decades) -- exactly
+  the "not something worth re-deriving" reasoning `font_discovery.
+  mojo`'s own docstring already gives for linking it, not a new
+  argument invented here.
+
+  Verified against real values at every step, not trusted because it
+  compiled: parsing DejaVu Sans natively gives `unitsPerEm=2048`,
+  `numGlyphs=6253`, `ascender=1901`, `descender=-483` -- the exact
+  same values already independently verified against FreeType itself
+  elsewhere in this codebase (`glyph_outline.mojo`'s own module
+  docstring), both reading the same real font file's own real data
+  through two completely different implementations. A from-scratch
+  Python oracle (plain `struct.unpack`, no font libraries, written
+  independently while developing this module) cross-checked every
+  stage before trusting it here: table directory offsets, both `cmap`
+  subtable formats (4 and 12 independently agree on the exact same
+  glyph index for the same codepoints, real cross-validation, not just
+  self-consistency), the simple-glyph flag/delta-coordinate decode
+  (capital "I" -- 1 contour, 4 points, all on-curve, the same fact
+  already locked in for the FreeType path), and the composite-glyph
+  component-transform math (the full 32-point, 3-contour decomposition
+  of "é" diffed byte-for-byte against the oracle's own independent
+  decode of the identical glyph before being locked into a test).
+  Closed the loop end to end too: the natively-parsed "O" glyph,
+  rendered through this package's own `fill_path_aa`, produces real
+  ink with a correctly EVEN_ODD-punched hole -- compared directly
+  against the same test run through the existing FreeType path, close
+  but not pixel-identical (391 vs. 374 ink pixels, 31.48px vs. 31.0px
+  advance width), a real, understood, expected difference: FreeType
+  applies its own default hinting/rounding even without an explicit
+  "no hinting" flag, while this module deliberately never does --
+  confirmed the underlying *raw* outline data matches the oracle
+  exactly first, so this gap is FreeType's own post-processing, not a
+  parsing discrepancy.
+
+  Ships as a standalone, thoroughly-tested module (9 tests, `tests/
+  test_ttf.mojo`) -- **not yet wired into `draw_text`/`measure_text`**,
+  matching the exact same incremental pattern `font_discovery.mojo`
+  (FFI "job 1" of the original Cairo-removal breakdown) shipped in on
+  its own first, verified standalone, before later modules wired it
+  in. Swapping this in as `glyph_outline.mojo`'s actual outline source
+  (replacing FreeType there too) is the natural next step, not done in
+  this same change.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
