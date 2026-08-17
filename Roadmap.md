@@ -748,20 +748,6 @@ this file came out of for the honest version of "why these names."
   always has, no import changes needed) -- splitting it out too is a
   separate, not-yet-scheduled step.
 
-  Repo-root layout matches this package's own long-standing internal
-  convention rather than adopting a different split-source/no-source
-  layout some other Mojo pixi packages use (`cairo-mojo`'s own repo, for
-  one, keeps `examples/`/`test/` at repo-root level, sibling to -- not
-  nested inside -- its packaged source directory): this repo's own
-  `canvas_mojo/` subdirectory is a byte-identical copy of what was
-  already inside the `graphics` workspace, `examples/`/`tests/` and all,
-  preserving every existing internal doc cross-reference unchanged and
-  zero risk of quietly breaking one during the move, at the cost of the
-  packaged build artifact (once `pixi build` actually works -- see
-  "Deferred on purpose," below) technically bundling example/test files
-  too. Considered a fine trade for now, revisit once the build path
-  itself is actually testable.
-
   `third_party/cairo_mojo` (the vendored Cairo binding `canvas_mojo/
   text.mojo` depends on) came along as a plain copy too, at the same
   relative path it already had -- every existing `-I third_party/
@@ -771,9 +757,8 @@ this file came out of for the honest version of "why these names."
   just because they did inside the old shared workspace.
 
 - **Cairo removed entirely -- `text.mojo` is now fully native (2026-08-14)**
-  — the "Deferred on purpose" entry below about installing `cairo_mojo`
-  as a real pixi/git dependency turned out not to matter: rather than
-  wait on `pixi-build-mojo`'s upstream bug, `canvas_mojo/text/render.mojo`
+  — installing `cairo_mojo` as a real pixi/git dependency turned out not
+  to matter: rather than pursue that, `canvas_mojo/text/render.mojo`
   was rewritten to not need Cairo at all, in four incremental, independently
   verified pieces -- font discovery (fontconfig, direct FFI), FreeType
   face loading, glyph outline/metrics reading (also direct FreeType
@@ -984,117 +969,6 @@ Worth keeping visible rather than just folded silently into the diff:
 
 ## Deferred on purpose, not forgotten
 
-- **Install `cairo_mojo` as a real pixi/git dependency, retiring
-  `third_party/cairo_mojo`'s vendored copy** — MOOT, not just resolved:
-  see "Cairo removed entirely" in Done, above. Rather than wait on the
-  upstream `pixi-build-mojo` bug this entry originally tracked,
-  `canvas_mojo/text/render.mojo` was rewritten to not depend on Cairo at all,
-  so there's no vendored copy left to install-as-a-real-dependency in
-  the first place. Kept below, unedited, as the historical record of
-  the attempt actually made and why it was blocked -- not because the
-  underlying question is still open.
-
-  Wanted, directly
-  attempted, and currently blocked by an upstream bug, not a design
-  question left open on this side. `third_party/cairo_mojo/VENDORED.md`'s
-  own original reason for vendoring instead (cairo-mojo's own `pixi.toml`
-  hard-pinning `mojo == 1.0.0b1`, conflicting with this workspace's own
-  pin) is now moot -- this workspace's Mojo upgrade to `1.0.0` stable
-  (see this file's own "Mojo toolchain upgrade" entry, above) landed
-  inside cairo-mojo's own `mojo >=1.0.0b1,<2` constraint, so the two no
-  longer conflict.
-
-  Direct attempt, not just checked in theory: `pixi add --git https://
-  github.com/MoSafi2/cairo-mojo cairo-mojo` (after enabling the
-  `pixi-build` preview feature cairo-mojo's own real `pixi-build-mojo`
-  backend needs) resolves dependencies cleanly -- pixi finds the
-  package, satisfies `mojo`/`cairo` on both sides -- but the actual
-  build step fails: the `pixi-build-mojo` backend (v0.1.14, the only
-  version pixi's backend resolution offered regardless of which channel
-  was searched, even after clearing the local backend cache and
-  retrying) still invokes the now-deprecated `mojo package` command,
-  which Mojo 1.0.0 doesn't merely warn about anymore but hard-errors on
-  (`mojo: error: '...' does not correspond to a Mojo package`) --
-  confirmed reproducible, not a one-off fluke. This is a real bug in
-  third-party tooling (either `pixi-build-mojo` needing to move to
-  `mojo precompile`, or cairo-mojo's own build recipe needing an update)
-  external to this repo, not something fixable by editing anything
-  here.
-
-  (Originally: "retry once `pixi-build-mojo` publishes a version built
-  against current Mojo's CLI, and retire the vendored copy once a real
-  dependency resolves-and-builds clean." Superseded by going native
-  instead -- see "Cairo removed entirely" in Done, above. The vendored
-  copy and this whole retry plan are both moot now, not just pending.)
-- **This package's own `pixi build`/`pixi install`** (root-caused,
-  fixed, and verified end to end 2026-08-17 -- not yet merged upstream,
-  see below) — this repo's own `pixi.toml` `[package]` section is now
-  confirmed *correct and complete*, not just "shaped right": actually
-  proven by building this exact package from source with a locally-
-  patched backend and then, in a completely separate scratch project,
-  depending on the resulting installed package (not `-I .` source
-  imports) and successfully importing and using `Canvas`/`Color` from
-  it. Three real, distinct things had to come together for that:
-
-  1. **The actual bug**: `pixi-build-mojo`'s own build-script template
-     hardcodes `mojo package`, which Mojo 1.0.0 hard-errors on rather
-     than warns about (`mojo package --help` shows it's already just a
-     deprecated alias for `mojo precompile`, same flags). Root-caused
-     by cloning the backend's source directly rather than treating it
-     as an opaque binary: `prefix-dev/pixi-build-backends` (the repo
-     this had originally been diagnosed against) turned out to have
-     *moved* -- its own README says so -- into `prefix-dev/pixi`
-     itself; building from the stale, now-frozen old mirror produced a
-     protocol-incompatible binary (a real "invalid params" RPC error
-     against this repo's own pinned pixi client) that looked like a
-     second bug but wasn't one. Checked out the exact `v0.76.2` tag of
-     the *correct* repo (matching this workspace's own pinned pixi
-     version) to guarantee protocol compatibility, changed one line
-     (`mojo package` -> `mojo precompile` in `build_script.j2`), and
-     confirmed the fix three ways: the backend's own 30 unit tests
-     (one of which asserts the exact generated command string) pass
-     against it; `cargo fmt`/`cargo clippy` both clean; and a real
-     `pixi build` against this package, using the patched binary via
-     `PIXI_BUILD_BACKEND_OVERRIDE`, gets past the exact point it used
-     to hard-error at.
-
-  2. **A second thing that looked like a backend bug but wasn't**:
-     this package's own `pixi.toml` had `[package.build.config.pkg]
-     path = "$RECIPE_DIR/canvas_mojo"`, which produced a visibly
-     double-concatenated path in the generated build script. Confirmed
-     by grepping the backend's own source and docs that `$RECIPE_DIR`
-     isn't a variable this backend supports or substitutes anywhere
-     (its own example config uses a plain relative path, e.g. `path =
-     "greetings"`) -- this was a config mistake on this side (likely
-     cargo-culted from conda-build's own unrelated `$RECIPE_DIR`
-     convention), not a bug to report anywhere. Fixed by using a plain
-     relative path here too.
-
-  3. **A real, separate structural finding**, only visible once both
-     of the above were out of the way: `mojo precompile`/`mojo
-     package` refuses to compile a package directory containing a
-     `main()` anywhere under it ("'main()' is not supported within
-     packages") -- and `canvas_mojo/tests/`/`canvas_mojo/examples/`
-     used to live *inside* `canvas_mojo/canvas_mojo/` (the actual
-     package directory), each test/example file having its own
-     `main()`. Not a backend bug, a real Mojo-language constraint on
-     what a package may contain, and every doc example for this
-     backend already keeps tests/examples as siblings of the package
-     dir, never nested inside it. Fixed by moving `tests/`/`examples/`
-     up to be siblings of `canvas_mojo/` at the repo root -- `-I .`
-     still resolves every `from canvas_mojo.X import Y` in them
-     unchanged, since that never depended on where `tests/`/
-     `examples/` themselves lived, only on the repo root being on the
-     search path.
-
-  **Not yet merged upstream** -- the fix exists as a local patch to a
-  cloned `prefix-dev/pixi`, verified as described above, not yet
-  published as an issue/PR there (deliberately -- filing that is being
-  done by hand outside this tool-assisted workflow, not automated
-  here). Retry condition: once a `pixi-build-mojo` release containing
-  this fix is published, `pixi build`/`pixi install` against this
-  package should work immediately, with zero further changes needed on
-  this side -- confirmed by construction, not hoped.
 - **`UnsafePointer`-backed buffer** instead of `List[UInt8]` — a
   performance path, not a correctness one. Don't reach for it before
   profiling says the `List` bounds-checking is actually the
