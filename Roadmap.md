@@ -76,7 +76,7 @@ this file came out of for the honest version of "why these names."
   produced data, not just this package's own writer), a full write_png
   -> read_png round trip, and explicit error-path tests (corrupted
   CRC, truncated file, non-PNG signature) -- see
-  `canvas_mojo/tests/test_png.mojo`.
+  `tests/test_png.mojo`.
 - **`io/deflate.mojo`** (2026-08-16) — native DEFLATE decompression
   (RFC 1951), a direct translation of zlib's own `puff.c` reference
   decoder (Mark Adler's "unambiguous way to specify the deflate
@@ -91,7 +91,7 @@ this file came out of for the honest version of "why these names."
   each block type separately round-tripped back to its exact original
   bytes, including a 178,000-byte genuinely-dynamic-Huffman stream and
   a 200,000-byte multi-block stored stream via probe, formalized as 5
-  tests in `canvas_mojo/tests/test_deflate.mojo`. This is what makes
+  tests in `tests/test_deflate.mojo`. This is what makes
   `read_png` (see `io/png.mojo`'s own entry, above) able to decode
   whatever a real-world PNG encoder actually produced, not just this
   package's own uncompressed output.
@@ -261,7 +261,7 @@ this file came out of for the honest version of "why these names."
   bounding box that sizes a single scratch surface, and one line with
   rotation=0.0 reduces exactly to what a simpler implementation would
   have done -- confirmed by direct pixel comparison in
-  `canvas_mojo/tests/test_text.mojo`, not just argued.
+  `tests/test_text.mojo`, not just argued.
 
   **`measure_text_block`/`TextBlockBounds`** expose that same rotated-
   bounding-box math (the part that decides how big `draw_text`'s
@@ -654,7 +654,7 @@ this file came out of for the honest version of "why these names."
   1. A first version put `draw_text` in `DrawTarget` too, with `Canvas`
      delegating to `canvas_mojo.text.draw_text` (needs `cairo_mojo`).
      Compiling *any* file that merely imports `Canvas` from `canvas.
-     buffer` -- `canvas_mojo/tests/test_buffer.mojo`, which touches no text
+     buffer` -- `tests/test_buffer.mojo`, which touches no text
      at all -- then failed with "unable to locate module 'cairo_mojo'",
      since Mojo resolves a struct's entire method surface (and
      whatever those methods import) at the point the struct itself is
@@ -715,7 +715,7 @@ this file came out of for the honest version of "why these names."
   (`&` first, always, since escaping the other two each introduce a
   literal `&` a second pass would then mangle).
 
-  16 tests (`canvas_mojo/tests/test_svg.mojo`, no cairo needed -- confirmed
+  16 tests (`tests/test_svg.mojo`, no cairo needed -- confirmed
   by running with `-I .` alone) assert on the generated markup's own
   string content, hand-derived the same rigor pixel-color assertions
   get elsewhere in this workspace: exact rect/line/circle/path
@@ -1026,31 +1026,75 @@ Worth keeping visible rather than just folded silently into the diff:
   dependency resolves-and-builds clean." Superseded by going native
   instead -- see "Cairo removed entirely" in Done, above. The vendored
   copy and this whole retry plan are both moot now, not just pending.)
-- **This package's own `pixi build`/`pixi install`** — this repo's own
-  `pixi.toml` already carries a correct `[package]` section (the same
-  `pixi-build-mojo` backend, `[package.build.config.pkg]` shape --
-  discovered by direct trial-and-error against a minimal throwaway
-  package before being trusted here, not guessed at from cairo-mojo's
-  own manifest alone: an early attempt without that `config.pkg` block
-  failed metadata extraction outright with "No bin or pkg configuration
-  detected," a different, earlier failure than the one below), but
-  can't actually be verified working end to end -- the exact same
-  `mojo package`-is-deprecated-and-now-hard-errors bug the entry just
-  above documents for `cairo-mojo` specifically turns out to be backend-
-  wide, not project-specific: a from-scratch, trivial one-file test
-  package (no dependency on this one at all) hit the identical error,
-  confirming it's `pixi-build-mojo` itself broken against Mojo `1.0.0`,
-  for any Mojo package, regardless of git vs. local source. A second,
-  independent bug surfaced in that same trial run too: the backend's
-  own work-directory path came out visibly double-concatenated
-  (`.../pkgtest//tmp/.../pkgtest/mypkg`), a second reason not to trust
-  this build path yet even once the deprecated-command issue is fixed.
+- **This package's own `pixi build`/`pixi install`** (root-caused,
+  fixed, and verified end to end 2026-08-17 -- not yet merged upstream,
+  see below) — this repo's own `pixi.toml` `[package]` section is now
+  confirmed *correct and complete*, not just "shaped right": actually
+  proven by building this exact package from source with a locally-
+  patched backend and then, in a completely separate scratch project,
+  depending on the resulting installed package (not `-I .` source
+  imports) and successfully importing and using `Canvas`/`Color` from
+  it. Three real, distinct things had to come together for that:
 
-  Same retry condition as the entry above (a `pixi-build-mojo` version
-  built against current Mojo's CLI) -- once available, actually run
-  `pixi build`/`pixi install` against *this* package specifically before
-  trusting the `[package]` section is correct as shipped, not just that
-  metadata extraction gets further than it used to.
+  1. **The actual bug**: `pixi-build-mojo`'s own build-script template
+     hardcodes `mojo package`, which Mojo 1.0.0 hard-errors on rather
+     than warns about (`mojo package --help` shows it's already just a
+     deprecated alias for `mojo precompile`, same flags). Root-caused
+     by cloning the backend's source directly rather than treating it
+     as an opaque binary: `prefix-dev/pixi-build-backends` (the repo
+     this had originally been diagnosed against) turned out to have
+     *moved* -- its own README says so -- into `prefix-dev/pixi`
+     itself; building from the stale, now-frozen old mirror produced a
+     protocol-incompatible binary (a real "invalid params" RPC error
+     against this repo's own pinned pixi client) that looked like a
+     second bug but wasn't one. Checked out the exact `v0.76.2` tag of
+     the *correct* repo (matching this workspace's own pinned pixi
+     version) to guarantee protocol compatibility, changed one line
+     (`mojo package` -> `mojo precompile` in `build_script.j2`), and
+     confirmed the fix three ways: the backend's own 30 unit tests
+     (one of which asserts the exact generated command string) pass
+     against it; `cargo fmt`/`cargo clippy` both clean; and a real
+     `pixi build` against this package, using the patched binary via
+     `PIXI_BUILD_BACKEND_OVERRIDE`, gets past the exact point it used
+     to hard-error at.
+
+  2. **A second thing that looked like a backend bug but wasn't**:
+     this package's own `pixi.toml` had `[package.build.config.pkg]
+     path = "$RECIPE_DIR/canvas_mojo"`, which produced a visibly
+     double-concatenated path in the generated build script. Confirmed
+     by grepping the backend's own source and docs that `$RECIPE_DIR`
+     isn't a variable this backend supports or substitutes anywhere
+     (its own example config uses a plain relative path, e.g. `path =
+     "greetings"`) -- this was a config mistake on this side (likely
+     cargo-culted from conda-build's own unrelated `$RECIPE_DIR`
+     convention), not a bug to report anywhere. Fixed by using a plain
+     relative path here too.
+
+  3. **A real, separate structural finding**, only visible once both
+     of the above were out of the way: `mojo precompile`/`mojo
+     package` refuses to compile a package directory containing a
+     `main()` anywhere under it ("'main()' is not supported within
+     packages") -- and `canvas_mojo/tests/`/`canvas_mojo/examples/`
+     used to live *inside* `canvas_mojo/canvas_mojo/` (the actual
+     package directory), each test/example file having its own
+     `main()`. Not a backend bug, a real Mojo-language constraint on
+     what a package may contain, and every doc example for this
+     backend already keeps tests/examples as siblings of the package
+     dir, never nested inside it. Fixed by moving `tests/`/`examples/`
+     up to be siblings of `canvas_mojo/` at the repo root -- `-I .`
+     still resolves every `from canvas_mojo.X import Y` in them
+     unchanged, since that never depended on where `tests/`/
+     `examples/` themselves lived, only on the repo root being on the
+     search path.
+
+  **Not yet merged upstream** -- the fix exists as a local patch to a
+  cloned `prefix-dev/pixi`, verified as described above, not yet
+  published as an issue/PR there (deliberately -- filing that is being
+  done by hand outside this tool-assisted workflow, not automated
+  here). Retry condition: once a `pixi-build-mojo` release containing
+  this fix is published, `pixi build`/`pixi install` against this
+  package should work immediately, with zero further changes needed on
+  this side -- confirmed by construction, not hoped.
 - **`UnsafePointer`-backed buffer** instead of `List[UInt8]` — a
   performance path, not a correctness one. Don't reach for it before
   profiling says the `List` bounds-checking is actually the
