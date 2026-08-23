@@ -982,6 +982,109 @@ this file came out of for the honest version of "why these names."
   gone -- the whole suite runs noticeably faster now, not just the
   same speed with one less dependency.
 
+- **Real DEFLATE compression for `write_png` (2026-08-19)** — until
+  this, `write_png` sidestepped implementing DEFLATE's compression
+  side entirely via RFC 1951 3.2.4's "stored" block type (BTYPE=00, a
+  fully valid but uncompressed encoding) -- the same "viewable,
+  lossless, trivial to verify byte-by-byte over small files" trade BMP
+  still makes. `io/deflate.mojo` gained a from-scratch LZ77 +
+  fixed-Huffman `deflate()` alongside its existing `inflate()`, built
+  directly against the RFC's own text with the decoder already in
+  place to round-trip-verify it against, so PNG output is now actually
+  compressed -- no external compression tool anywhere in the pipeline
+  (this also removed the ImageMagick step the docs-image pipeline
+  briefly used). `tests/test_png.mojo`'s `EXPECTED_HEX` was re-captured
+  from the compressed output and independently verified rather than
+  hand-derived byte by byte the way the stored-block-era value was;
+  real compression also makes IDAT shorter, so IEND's own offset in
+  that test moved (IDAT's tag offset, which depends only on IHDR's
+  fixed 13-byte size, did not).
+
+- **Font-resolution performance: cheap candidates before subprocess
+  hints (2026-08-19)** — `resolve_font_file`/`resolve_font_file_for_
+  char` used to open libfontconfig by computing *every* candidate path
+  up front, which on Linux meant unconditionally spawning real
+  `ldconfig -p`/`pkg-config` subprocesses on every single call, ~35ms
+  of it, just to relocate a library that was already found the call
+  before. Split into two tiers instead: `_cheap_fontconfig_candidates`
+  (explicit `FONTCONFIG_LIB` env override, then each platform's
+  canonical library name -- what almost every real installation
+  resolves through the dynamic linker's own search path, zero
+  subprocesses), tried first, with `_expensive_fontconfig_hint_
+  candidates` (ldconfig/Homebrew/pkg-config) reached only once every
+  cheap candidate has actually failed to dlopen. Probe-measured, not
+  assumed: a raw dlopen of `libfontconfig.so.1` measured ~12ms against
+  ~17ms for the ldconfig hint and ~28ms for the pkg-config hint --
+  ~45ms of subprocess-spawn cost a normal installation now skips
+  entirely, cutting an uncached resolve to a few ms on the first call
+  and under a millisecond after (the OS's own dlopen refcounting makes
+  a repeat load of the same library near-free once nothing is paying
+  to rediscover its path).
+
+- **`text/font_cache.mojo` (2026-08-19, extended 2026-08-23)** — an
+  opt-in, per-caller cache of fontconfig's family/slant/weight
+  [/codepoint] -> path resolution, threaded through `draw_text`/
+  `measure_text`/`measure_text_block` via a keyword-only `cache=`
+  overload. `render.mojo`'s own `_load_sized_face`/`_resolve_glyph`
+  docstrings had flagged the *absence* of this caching as a deliberate
+  simplification ("correctness first... not a caching layer built
+  ahead of a concrete need"); profiling supplied the concrete need.
+  Explicit rather than automatic because Mojo has no mutable
+  global/module-level state (confirmed directly: declaring one raises
+  "global variables are not supported"), so there is nowhere for a
+  lazily-initialized process-wide cache to live.
+
+  Extended on 2026-08-23 to cache the parsed, sized `TTFFace` too, not
+  just the resolved path. The module's own docstring had previously
+  argued against that: `TTFFace` owns the whole font file's raw bytes
+  (`data: List[UInt8]`, Movable only, not ImplicitlyCopyable), so
+  caching it "for real" appeared to mean copying a multi-hundred-KB
+  buffer out of the `Dict` on every hit. Profiling said otherwise
+  (dataviz_mojo measured `TTFFace` parse + `set_pixel_size` at
+  ~0.127ms each against a cache hit at ~0.00015ms, and `draw_text`'s
+  two-pass measure/render split pays it twice per call, ~0.255ms),
+  and `ArcPointer[TTFFace]` sidesteps the copy objection entirely
+  rather than widening `TTFFace`'s trait surface: one heap-allocated
+  face per distinct (path, pixel size), every hit a refcount bump.
+  Keyed on `path + "@" + pixel_size`, not path alone, since
+  `set_pixel_size` mutates the instance two differently-sized callers
+  would otherwise share.
+
+- **`aa_crossing.mojo` (2026-08-20)** — `_AACrossing` and its
+  insertion sort had been duplicated byte-identically in
+  `polygon_fill` and `path.mojo` (only the surrounding docstrings
+  differed), because neither could import it from the other:
+  `path.mojo` already imports real drawing primitives *from*
+  `polygon_fill`, so importing `_AACrossing` back the other way would
+  have been a genuine cycle. Extracted into a leaf module that imports
+  from neither, leaving a clean DAG (polygon_fill -> aa_crossing, path
+  -> aa_crossing, path -> polygon_fill). A third copy of the same
+  insertion sort survives deliberately in `polygon_fill`'s own
+  `_spans_from_crossings`, over `_Crossing`/`Int` rather than
+  `_AACrossing`/`Float64` -- unifying all three behind one generic
+  sort is a bigger, separate change than resolving the two-copy
+  duplication was.
+
+- **`_draw_polyline_core_aa` buckets candidates by column
+  (2026-08-23)** — the earlier version rescanned the entire
+  row-candidate list for every pixel column in `[min_x, max_x]`, which
+  made a wide, densely-populated row (many segments, each near-vertical
+  relative to pixel width -- a real shape for a noisy line-chart series
+  sampled far denser than the canvas is wide) cost O(row_width *
+  row_candidates). Each candidate is now bucketed into just the
+  columns its own half-width-expanded x-range actually covers:
+  O(row_candidates * each segment's own column footprint) to fill the
+  buckets plus a flat O(row_width) to sweep them.
+
+- **`shapes/` subpackage (2026-08-23)** — `canvas_mojo/primitives.mojo`
+  split into `canvas_mojo/shapes/{lines,rects,circles,ellipses,arcs,
+  polygon_fill,dash}.mojo`. `dash.mojo` is the one member that depends
+  on neither `Canvas` nor any shape's own geometry, which is why the
+  phase logic every stroked shape shares lives in its own file rather
+  than inside `lines.mojo`. The hard-edged vs. `_aa` naming convention
+  documented in `shapes/lines.mojo` applies across the whole
+  subpackage.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
@@ -1090,3 +1193,51 @@ Worth keeping visible rather than just folded silently into the diff:
   warnings, mentioned elsewhere in this file, are still just warnings
   in 1.0.0 stable, not yet a break).
 
+- **`fill_ring_sector_aa` cut a rectangular notch out of wedges that
+  don't cross a cardinal angle** (issue #33, fixed 2026-08-20).
+  `_arc_bounds` was documented with a shortcut that is false in
+  general, not just at an edge case: "the inner arc's own bounds are
+  always a subset of the outer arc's." Whenever `[start_angle,
+  end_angle]` doesn't reach a cardinal angle (0, pi/2, pi, 3*pi/2),
+  the *inner* arc's extreme point -- at whichever endpoint angle is
+  nearest a cardinal one -- sits closer to the center than anything
+  the outer arc reaches over that same span, i.e. outside the outer
+  arc's own bounding box. Direct counterexample: cx=270, cy=185,
+  start_angle=-pi/2, end_angle=-pi/6, outer_radius=148.5,
+  inner_radius=74.25 -- the outer arc's y-range over that span is
+  [36.5, 110.75], but the inner endpoint at `end_angle` alone already
+  sits at y=147.875. Scanning only the outer bounding box never
+  visited those pixels, leaving a rectangular notch instead of a clean
+  angular gap; confirmed by rendering, not just argued. Fixed by
+  calling `_arc_bounds` twice (once per radius, both with
+  `include_center=False`) and unioning the results.
+
+- **`SvgCanvas.draw_text` emitted no `font-family` at all** (fixed
+  2026-08-21). Every `<text>` element left the attribute off entirely,
+  so an SVG viewer fell back to its own undefined user-agent default
+  (some default to a serif face) -- which is why SVG output could look
+  visually inconsistent with this package's raster `draw_text`, which
+  always resolves a real font via fontconfig. Fixed by adding a
+  `family` parameter defaulting to `"sans-serif"` (a generic CSS
+  keyword every viewer supports, not a specific face), so a call that
+  passes nothing still emits a real font-family. Deliberately a
+  different value shape than raster `draw_text`'s `family`, despite
+  the shared name and position: raster's is a fontconfig alias
+  resolved to one concrete font file, this one is a literal CSS
+  `font-family` value interpreted by whatever renders the SVG. A
+  `weight` parameter followed on the same footing.
+
+- **`SvgCanvas.fill_rect_gradient` collapsed descending-offset
+  gradients to one flat color** (reported by dataviz_mojo, fixed
+  2026-08-23). `LinearGradient.add_stop`'s own docstring guarantees
+  stops don't need to be added in offset order -- the raster
+  `color_at` scans for the bracketing pair regardless -- but the SVG
+  spec clamps each `<stop>`'s offset to be no less than the previous
+  sibling's. A gradient built with descending offsets (dataviz_mojo's
+  continuous color legend flips each stop to `1.0 - offset`) therefore
+  emitted every stop after the first at the *first* stop's offset,
+  rendering as one flat color in every real SVG viewer while the
+  identical raster fill still rendered correctly. Fixed by sorting
+  stops by offset before emitting them; the regression test uses their
+  exact repro (three stops added 1.0, 0.5, 0.0, each a distinct
+  color).
