@@ -1085,6 +1085,54 @@ this file came out of for the honest version of "why these names."
   documented in `shapes/lines.mojo` applies across the whole
   subpackage.
 
+- **Docstrings and comments narrowed to current behavior, then
+  shortened (2026-08-23, PR #42)** — this page exists partly because of
+  this change. Source comments had accumulated a running history of how
+  the code got here: the Cairo and FreeType removal narratives, "job 2
+  of the original 4-job breakdown" phase numbering, references to
+  deleted modules (`third_party/cairo_mojo`, `fonts/raster.mojo`,
+  `primitives.mojo`), and comments describing what a function "used
+  to" do. All of it moved here, and the files now describe what the
+  code does today.
+
+  Two headers were not merely dated but wrong. `font_discovery.mojo`
+  still said `canvas_mojo.text` "still does all of that via Cairo
+  today" and that the module was "not yet wired into
+  `draw_text`/`measure_text`" -- both false since the Cairo removal
+  above. `examples/png_output.mojo` still advertised uncompressed
+  DEFLATE "stored" blocks on the write side, false since the native
+  encoder landed. A later pass over tests/examples found two more the
+  first sweep missed, since neither named itself as history:
+  `scripts/gen_example_docs.mojo` described docs images as `.bmp` files
+  converted by a `scripts/convert_example_images.sh` that no longer
+  exists, through an ImageMagick pixi dependency that no longer exists
+  either; and `examples/clipping.mojo` pointed at "the roadmap item
+  this came out of".
+
+  A second and third commit then cut length rather than content, under
+  five rules: drop the alternatives-not-taken defense (the reader needs
+  the rule they would otherwise break, not the argument against a
+  rejected choice), drop epistemic hedging ("confirmed via probe, not
+  assumed" is a commit-message claim -- the test file is the evidence),
+  drop the "X's own" possessive tic, collapse chained cross-references
+  to other docstrings, and stop restating the algorithm the code
+  already shows. Across the repo, prose went from 4,936 lines (41,113
+  words) to 3,588 lines (27,844) -- 32% of the words gone -- with the
+  word "own" down from 841 uses to 56 and epistemic hedging
+  ("confirmed", "independently", "probe", "not assumed", and the like)
+  from 198 to 25. Code line count is unchanged at 8,079.
+
+  Deliberately kept at full length: `bidi.mojo`'s scope limits,
+  `ttf.mojo`'s spec deviations, `_arc_bounds`' counterexample
+  derivation with its coordinates, `_format_svg_float`'s ULP trap, and
+  `fill_polygon`'s half-open Y-extent rule -- passages where the length
+  is the content, and where a reader who skips them writes a bug. Test
+  comments kept every hand-derived value and the arithmetic behind it;
+  only the frame around the numbers went.
+
+  No behavior change: 287 tests across 23 files and all 16 examples
+  verified passing after each commit.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
