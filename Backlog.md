@@ -72,16 +72,6 @@ built and the reasoning behind it, see [Changelog](Changelog).
   charting library gets built on top of this -- it's the one that
   knows which marker set an actual chart type wants, not `canvas`
   guessing ahead of time.
-- **`draw_ellipse_aa` (an ellipse *outline*) on the `DrawTarget`
-  trait.** The fill half of this shipped -- see the Changelog entry for
-  `fill_ellipse_aa`, and [Coverage](Coverage) for why an ellipse is the
-  one shape `fill_path_aa` can't stand in for. The outline hits the
-  identical `Path.arc_to`-is-circular-only limitation, so it is a real
-  gap in the same way rather than a documented non-need. Left for a
-  concrete caller: the trait deliberately carries `fill_circle_aa`
-  without a `draw_circle_aa` counterpart too, so adding the ellipse
-  outline alone would make the ellipse the only shape on the trait with
-  both, for no reason anything has asked for yet.
 - **Selectable line joins/caps for hard-edged strokes** (miter/bevel/
   round, the way SVG/Canvas stroke APIs expose them). Not built:
   `draw_polyline_aa`/`draw_polygon_aa`'s per-sample "minimum distance
@@ -162,5 +152,6 @@ That review did miss one thing, which is the useful part of having done
 it: an ellipse turned out to be the single primitive shape a
 trait-targeting caller could not draw exactly, because
 `fill_path_aa` -- the escape hatch every other absent shape relies
-on -- can only approximate one. `fill_ellipse_aa` was added to the
-trait as a result. The outline half remains deferred above.
+on -- can only approximate one. Both `fill_ellipse_aa` and
+`draw_ellipse_aa` were added to the trait as a result, making the
+ellipse the only shape there carrying a fill *and* an outline.

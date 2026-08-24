@@ -1214,6 +1214,65 @@ this file came out of for the honest version of "why these names."
   change behavior. A `fmt` pixi task backs both, so CI and a
   developer's machine share one definition.
 
+- **`draw_ellipse_aa` on the trait, and `examples/vector.mojo`
+  (2026-08-24, PR #48)** — the outline half of the ellipse gap, closed
+  for the same reason the fill was: `Path.arc_to` takes a single
+  `radius`, so `stroke_path_aa` over a `Path` can only approximate an
+  ellipse outline. The ellipse is consequently the only shape on the
+  trait carrying both a fill and an outline, where circles and arcs
+  carry only a fill -- correct rather than inconsistent, since a circle
+  outline genuinely *is* `stroke_path_aa` over a one-`arc_to` `Path`.
+
+  It takes no `width`, unlike `draw_line_aa`/`stroke_path_aa`: the
+  raster primitive draws a fixed ~1px outline and has no width
+  parameter of its own, and a trait parameter the raster backend could
+  only ignore would be worse than none. `SvgCanvas` emits
+  `stroke-width="1"` to match. (Drafted with a `width` first, by
+  analogy with `draw_line_aa`, before checking what the raster
+  primitive actually accepts.)
+
+  `examples/vector.mojo` is the first example to touch `SvgCanvas` at
+  all -- every one before it was raster-only, so the vector backend
+  appeared in the docs as API reference with nothing runnable, and the
+  `DrawTarget` trait was argued in prose but never demonstrated.
+  `draw_scene[T: DrawTarget](mut target: T)` draws one scene knowing
+  nothing about which backend it holds; `main` runs it twice, writing
+  `out_vector.png` and `out_vector.svg` from the identical call. It
+  uses translucent colors deliberately, since alpha is where the two
+  backends do genuinely different work to reach the same picture.
+
+- **`SvgCanvas` honors color alpha (2026-08-24, PR #47)** — a real
+  divergence between the two backends, found while surveying what was
+  left to do rather than by a failing test. `_hex_color` emits
+  `#rrggbb`, which has nowhere to put alpha, and nothing added an
+  opacity attribute -- so every translucent color rendered fully opaque
+  through the vector backend while the raster backend blended it. The
+  same `DrawTarget` call produced two different pictures:
+
+      raster  : 128 0 0            (translucent red over black)
+      vector  : fill="#ff0000"     (fully opaque)
+
+  That contradicts the trait's whole premise, that code written against
+  it works on either backend without knowing which -- and it was
+  internally inconsistent too, since `fill_rect_gradient` already
+  emitted `stop-opacity`, so alpha survived in a gradient and vanished
+  in a flat fill.
+
+  `_opacity_attr` now covers all nine Color-taking sites:
+  `fill-opacity` for fills, `stroke-opacity` for `draw_line_aa` and
+  `stroke_path_aa`, where a fill attribute would be silently ignored
+  since those elements set `fill="none"`. Omitted entirely at
+  `a == 255`, matching the omit-at-default convention `rotation` and
+  `weight` already follow, so opaque output stayed byte-identical and
+  no existing hand-derived test expectation moved. Alpha is emitted as
+  SVG wants it, a 0-1 fraction at `_format_svg_float`'s 3 decimals --
+  the shape `stop-opacity` already used.
+
+  Four tests, one of which exists to catch the *next* instance rather
+  than this one: it calls every Color-taking method with a translucent
+  color and counts opacity attributes, so a method added later without
+  one fails there instead of silently rendering opaque.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:

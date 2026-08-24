@@ -57,7 +57,7 @@ exports:
 |---|---|
 | `bar`, `rect`, `square` | `fill_rect` |
 | `circle` | `fill_circle_aa` |
-| ellipse (not a Vega-Lite mark; error ellipses, confidence regions) | `fill_ellipse_aa` |
+| ellipse (not a Vega-Lite mark; error ellipses, confidence regions) | `fill_ellipse_aa`, `draw_ellipse_aa` |
 | `line`, `rule`, `tick` | `draw_line_aa`, `draw_polyline_aa` |
 | `area` | `fill_path_aa` |
 | `arc` (pie, donut) | `fill_arc_aa`, `fill_ring_sector_aa` |
@@ -92,12 +92,13 @@ but `Path.arc_to` takes a single `radius`, so it builds circular arcs
 only, and an ellipse can therefore only be *approximated* through
 `Path`, with cubics.
 
-`fill_ellipse_aa` was added to the trait as a result (see the
-Changelog). The ellipse *outline* hits the identical limitation and
-stays deferred — the trait carries `fill_circle_aa` with no
-`draw_circle_aa` either, so shipping the ellipse outline alone would
-make it the only shape on the trait with both, ahead of anything asking
-for it.
+Both halves were added to the trait as a result (see the Changelog):
+`fill_ellipse_aa`, then `draw_ellipse_aa` once it was clear the outline
+hits the identical limitation. That makes the ellipse the only shape on
+the trait carrying a fill *and* an outline, where circles and arcs carry
+only a fill — an asymmetry that is exactly right, since a circle outline
+*is* `stroke_path_aa` over a one-`arc_to` `Path` and an ellipse outline
+has no equivalent.
 
 The general lesson is worth more than the fix: "you can always build it
 as a `Path`" is the standing justification for keeping the trait
