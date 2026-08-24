@@ -114,6 +114,17 @@ layout. That's a higher-level charting library's job, built on top of
 `canvas` and depending on it, never the reverse (see the repo root
 `README.md`).
 
+**Rich display integration** — a Julia/IPython-style `display()`
+protocol, so a `Canvas` renders inline in a notebook. Built once on a
+`display-protocol` branch (2026-08-20) and deleted unmerged on
+2026-08-24: the display *protocol* is language- or ecosystem-level
+infrastructure, and belongs in Mojo proper or in a package dedicated to
+it, not bolted onto one drawing library. `canvas_mojo`'s side of that
+contract is already complete anyway -- `write_png` produces the bytes
+any such protocol would hand to a frontend. If Mojo grows a display
+protocol, wiring a `Canvas` into it should be small and belongs
+wherever the protocol lives.
+
 ## Foundation review: is this enough to build a charting library on?
 
 Asked explicitly, not left implicit, at the end of a session spent
