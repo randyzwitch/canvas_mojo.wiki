@@ -1133,6 +1133,87 @@ this file came out of for the honest version of "why these names."
   No behavior change: 287 tests across 23 files and all 16 examples
   verified passing after each commit.
 
+- **`fill_ellipse_aa` on the `DrawTarget` trait (2026-08-24, PR #46)** —
+  the one gap the [Coverage](Coverage) review turned up, and the only
+  primitive shape a trait-targeting caller previously could not draw
+  exactly. Every other shape left off the trait is left off because
+  `fill_path_aa` covers it: a triangle or star is a handful of `Path`
+  calls with no new geometry. An ellipse is the exception, because
+  `Path.arc_to` takes a single `radius` and so builds circular arcs
+  only -- an ellipse can only be *approximated* through `Path`, with
+  cubics. `fill_ellipse_aa`/`draw_ellipse_aa` had existed as raster
+  primitives since early on, but neither was on the trait and
+  `SvgCanvas` had no ellipse method at all, so the vector backend
+  simply could not produce one. Error ellipses and confidence regions
+  on a scatter plot need it.
+
+  `Canvas.fill_ellipse_aa` delegates to the existing free function;
+  `SvgCanvas.fill_ellipse_aa` emits an `<ellipse>` element mirroring
+  `fill_circle_aa`'s shape, including that convention's existing
+  treatment of `color.a` (dropped -- `_hex_color` emits rgb only, for
+  every SvgCanvas method; changing that is a separate concern affecting
+  all nine). Fill only, matching `fill_circle_aa`, which carries no
+  `draw_circle_aa` counterpart on the trait either; the ellipse outline
+  hits the identical `Path` limitation and stays in the
+  [Backlog](Backlog).
+
+  Three tests. Two check the SVG element's exact attributes and that
+  `rx == ry` still emits `<ellipse>` rather than silently collapsing to
+  `<circle>`, so the markup stays unambiguous about which call produced
+  it. The third is the one that matters and had no equivalent for any
+  other trait method: `Canvas.fill_ellipse_aa` must produce
+  byte-identical pixels to the free function it delegates to,
+  antialiased edges included -- generic rendering through the trait and
+  a direct call have to agree, not merely both compile.
+
+- **CONTRIBUTING.md (2026-08-24, PR #43)** — how the package is put
+  together, the Mojo features a contributor meets in it, and the
+  conventions a change is expected to hold to. `DrawTarget` gets the
+  most space, framed as the constraint it is rather than a feature
+  list: only operations both backends can express belong on it, with
+  text as the instructive exclusion. The Mojo section documents what
+  the code actually relies on -- the argument conventions (`mut` /
+  `var` / `out self` / `ref` / `^`), the value-semantics traits and
+  `List[T]` not being implicitly copyable, the struct-with-`comptime`-
+  constants stand-in for enums, `ArcPointer` for shared ownership, no
+  mutable globals (hence `FontCache` threaded through a keyword-only
+  `cache=`), the single FFI file, and `String`'s explicit `[byte=]`
+  indexing.
+
+  Also corrected an error found while writing it: `DrawTarget` has
+  eight methods (nine now), but `buffer.mojo` and `svg.mojo` both said
+  six -- a stale count that predated the docstring cleanup and survived
+  it unchecked.
+
+- **Formatting standardized on `mojo format` (2026-08-24, PRs #44 and
+  #45)** — the repo had been hand-formatted at roughly 100 columns, so
+  a bare `mojo format` rewrote all 51 files. Rather than pick a custom
+  `--line-length` to preserve the existing style, #44 adopted the
+  tool's own 80-column default, so the no-argument invocation and any
+  editor-on-save are correct from here on with no flag to remember.
+
+  Formatting only, in five categories: wrapping long parameter lists,
+  expressions and imports; trailing commas on wrapped lists; parens
+  around split expressions; long string literals split into adjacent
+  literals; and quote style normalized so a string containing `"` uses
+  single quotes rather than escapes. Verified content-preserving by
+  normalizing every changed file down past whitespace, wrapping
+  punctuation and quoting and comparing, plus the full suite and all 16
+  examples.
+
+  #45 then added `.github/workflows/format.yml`, which runs the
+  formatter on every pull request and *commits the result back to the
+  branch* rather than failing a check -- an unformatted branch gets
+  fixed instead of rejected, chosen deliberately over a `--check` gate.
+  Two constraints it has to live with, both documented in the workflow:
+  a fork PR gets a read-only `GITHUB_TOKEN` and its head branch lives
+  elsewhere, so those fail with a message asking for `pixi run fmt`;
+  and a push made with the default `GITHUB_TOKEN` does not trigger
+  further workflow runs, so the test job does not re-run on the
+  formatting commit -- acceptable only because the formatter cannot
+  change behavior. A `fmt` pixi task backs both, so CI and a
+  developer's machine share one definition.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:

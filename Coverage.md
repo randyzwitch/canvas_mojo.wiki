@@ -57,6 +57,7 @@ exports:
 |---|---|
 | `bar`, `rect`, `square` | `fill_rect` |
 | `circle` | `fill_circle_aa` |
+| ellipse (not a Vega-Lite mark; error ellipses, confidence regions) | `fill_ellipse_aa` |
 | `line`, `rule`, `tick` | `draw_line_aa`, `draw_polyline_aa` |
 | `area` | `fill_path_aa` |
 | `arc` (pie, donut) | `fill_arc_aa`, `fill_ring_sector_aa` |
@@ -68,9 +69,9 @@ exports:
 The vocabulary is covered, and the two dominant corpus types — bar and
 line — land on the two cheapest primitives in the package.
 
-## Where coverage is genuinely incomplete
+## Where coverage was incomplete
 
-Two gaps, and they are different in kind.
+Two gaps, different in kind — one still open by choice, one closed.
 
 **Shaped point markers** (triangle, diamond, cross, star) have no
 preset. This is deliberate and already recorded in the
@@ -81,19 +82,28 @@ markers a scatter plot wants is the charting layer, not this one.
 [d3-shape](https://d3js.org/d3-shape/symbol) makes the same split,
 shipping seven symbols in a module above the rendering layer.
 
-**Ellipse is not reachable through `DrawTarget`**, and this one is a
-real gap rather than a deferral. `fill_ellipse_aa`/`draw_ellipse_aa`
-exist in the package, but neither is on the trait, and `SvgCanvas` has
-no ellipse method at all. Normally "use `fill_path_aa`" covers a missing
-shape — but `Path.arc_to` takes a single `radius`, so it produces
-circular arcs only. An ellipse can therefore only be *approximated*
-through `Path`, with cubics. It is the one primitive shape a
-trait-targeting caller cannot draw exactly.
+**Ellipse was not reachable through `DrawTarget`** — and unlike the
+markers, this was a real gap rather than a deferral, which is the one
+thing this review turned up that the internal capability argument had
+missed. `fill_ellipse_aa`/`draw_ellipse_aa` existed as raster
+primitives, but neither was on the trait and `SvgCanvas` had no ellipse
+method at all. Normally "use `fill_path_aa`" covers a missing shape —
+but `Path.arc_to` takes a single `radius`, so it builds circular arcs
+only, and an ellipse can therefore only be *approximated* through
+`Path`, with cubics.
 
-That matters for error ellipses and confidence regions, which are a real
-scatter-plot annotation. Per the trait's own rule the fix waits for a
-concrete caller — but unlike the marker presets, this is not
-"expressible with what exists."
+`fill_ellipse_aa` was added to the trait as a result (see the
+Changelog). The ellipse *outline* hits the identical limitation and
+stays deferred — the trait carries `fill_circle_aa` with no
+`draw_circle_aa` either, so shipping the ellipse outline alone would
+make it the only shape on the trait with both, ahead of anything asking
+for it.
+
+The general lesson is worth more than the fix: "you can always build it
+as a `Path`" is the standing justification for keeping the trait
+narrow, and it holds for every shape *except* the ones needing a curve
+`Path` can't express exactly. Circular arcs it has; elliptical arcs it
+does not. Anything else in that category would be a real gap too.
 
 ## Why not simply add more shapes
 
