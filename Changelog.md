@@ -1180,10 +1180,12 @@ this file came out of for the honest version of "why these names."
   `cache=`), the single FFI file, and `String`'s explicit `[byte=]`
   indexing.
 
-  Also corrected an error found while writing it: `DrawTarget` has
-  eight methods (nine now), but `buffer.mojo` and `svg.mojo` both said
-  six -- a stale count that predated the docstring cleanup and survived
-  it unchecked.
+  Also corrected an error found while writing it: `buffer.mojo` and
+  `svg.mojo` both described `DrawTarget` as having six methods when it
+  had eight -- a stale count that predated the docstring cleanup and
+  survived it unchecked. (The trait has grown since; a live count does
+  not belong in a history entry, which is how that one went stale in
+  the first place.)
 
 - **Formatting standardized on `mojo format` (2026-08-24, PRs #44 and
   #45)** — the repo had been hand-formatted at roughly 100 columns, so
