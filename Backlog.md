@@ -72,6 +72,21 @@ built and the reasoning behind it, see [Changelog](Changelog).
   charting library gets built on top of this -- it's the one that
   knows which marker set an actual chart type wants, not `canvas`
   guessing ahead of time.
+- **`fill_ellipse_aa` on the `DrawTarget` trait** -- unlike every other
+  deferred item here, this one is *not* already expressible with what
+  exists. `fill_ellipse_aa`/`draw_ellipse_aa` are real primitives in
+  the package, but neither is on the trait, and `SvgCanvas` has no
+  ellipse method at all. The usual escape hatch -- "build it as a
+  `Path` and call `fill_path_aa`" -- doesn't apply, because
+  `Path.arc_to` takes a single `radius` and so produces circular arcs
+  only; an ellipse can only be *approximated* through `Path`, with
+  cubics. So an ellipse is the one primitive shape a trait-targeting
+  caller cannot draw exactly, which matters for error ellipses and
+  confidence regions on a scatter plot. Left deferred anyway, per the
+  trait's own "add it when something concrete needs it" rule (see
+  `canvas_mojo/vector/draw_target.mojo`) -- but noted here as a real
+  gap rather than a documented non-need. Surfaced by the external
+  coverage review, see [Coverage](Coverage).
 - **Selectable line joins/caps for hard-edged strokes** (miter/bevel/
   round, the way SVG/Canvas stroke APIs expose them). Not built:
   `draw_polyline_aa`/`draw_polygon_aa`'s per-sample "minimum distance
@@ -128,3 +143,12 @@ one layer up in a charting library itself, which knows its own chart
 vocabulary), not because it ran out of turn budget -- if that kind of
 downstream work surfaces a real need for one of them, that's the
 signal to build it then, not a sign this review missed something.
+
+That argument is made from capability alone -- `canvas` can draw
+anything a chart needs, therefore it's enough. [Coverage](Coverage)
+checks the same claim from outside instead, against what real
+visualizations actually use (Beagle's 41,000-visualization corpus) and
+against the mark vocabulary Vega-Lite independently settled on. Both
+agree with the conclusion here, which is worth more than either
+argument alone. That page also surfaces the one gap this review missed
+-- see the ellipse item above.
