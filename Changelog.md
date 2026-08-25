@@ -1275,6 +1275,72 @@ this file came out of for the honest version of "why these names."
   color and counts opacity attributes, so a method added later without
   one fails there instead of silently rendering opaque.
 
+- **AA coverage counted by interval, and the polyline core vectorized
+  (2026-08-24/25, PRs #50 and #51)** — came out of asking where the
+  package was still doing "the simple version," and worth recording
+  mostly for the route, since the first answer was wrong.
+
+  The stated plan was to replace `draw_polyline_aa`'s per-sample
+  minimum-distance test with what production rasterizers do: convert
+  the stroke to a polygon and scanline-fill it. Built as a prototype
+  first rather than as a change, which is what saved it: **9.5x
+  slower** (1363ms against 144ms), and wrong as well -- rendered
+  dashed and full of holes, because the joint discs wound opposite to
+  the segment quads and NONZERO cancelled where they overlapped.
+
+  Measuring *why* is what found the real target. `fill_path_aa` costs
+  O(bbox x supersample^2) -- a ~43ms floor at 1400x700 -- plus
+  O(edges x sub-scanlines), and the stroke path's ~40,000 edges
+  swamped it. The decisive part: even with a perfect active edge
+  table, the polygon route still pays that per-pixel floor per series,
+  against ~48ms for the whole of the existing algorithm. It could
+  never have won. The floor was the thing worth attacking, and
+  `fill_circle_aa`/`fill_arc_aa` already skip provably-inside/outside
+  pixels while `fill_path_aa` sampled every pixel unconditionally.
+
+  **#50** replaced per-sample testing with interval counting in
+  `fill_path_aa` and `fill_polygon_aa`. Inside/outside is constant
+  between consecutive crossings and sub-sample x positions are
+  uniformly spaced -- fx(g) = x0 + (g + 0.5)/s across a whole row --
+  so an inside run maps to a contiguous range of sample indices. A
+  pixel wholly inside takes `+= s` in one step; a pixel in no run is
+  never touched. Full-canvas bbox 43.0ms -> 18.5ms, 400-point area
+  fill 28.9ms -> 13.9ms.
+
+  **#51** found `draw_polyline_aa` rebuilding each segment's endpoint,
+  direction and |d|^2 *inside* the sub-sample loops -- a per-segment
+  constant recomputed supersample^2 times per pixel per candidate,
+  while the existing per-segment pass already computed the direction
+  and discarded it. Hoisting alone took a volatile 3x4000-point chart
+  from 205ms to 133ms. Vectorizing the candidate loop for undashed
+  strokes took it to 49.5ms. Dashed strokes keep the scalar path,
+  since `_is_dash_on` needs each sample's own distance along the path.
+
+  Both are exact rather than close: sample positions are unchanged,
+  only the counting is, so every hand-derived coverage assertion still
+  passes untouched -- which is the check. Rendered output was
+  additionally confirmed byte-identical by hashing PNGs before and
+  after.
+
+  Two things learned that outlast the change. A draft of #51 stored
+  1/|d|^2 and multiplied; that is not bit-identical to dividing and
+  could flip a sample sitting exactly on the half-width boundary, and
+  it measured 2% faster, so the division stayed. And Mojo's SIMD
+  comparison returns a scalar `Bool` rather than a lane mask, so there
+  is no masked select available -- the vector part computes an
+  elementwise minimum across candidates and the hit count is a short
+  scalar tail.
+
+  #50 also added a cross-check the module docstrings had claimed but
+  nothing enforced: `_point_in_polygon` is described as the reference
+  the sweep "must agree with pixel for pixel," so a test now
+  brute-forces coverage through it at every sub-sample of every pixel
+  against the rendered alpha. Proved load-bearing by undercounting the
+  accumulation and watching four tests fail. A first attempt at
+  proving it corrupted the `ceil` term instead and nothing failed --
+  the boundary correction loops absorb that entirely, which is exactly
+  why floating-point precision at a crossing is not a hazard here.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
