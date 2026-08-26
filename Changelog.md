@@ -1341,6 +1341,73 @@ this file came out of for the honest version of "why these names."
   the boundary correction loops absorb that entirely, which is exactly
   why floating-point precision at a crossing is not a hazard here.
 
+- **Wedge fills without `atan2`, and glyph decoding cached
+  (2026-08-25, PRs #52 and #53)** — the second pass over "where is this
+  still doing the simple version," and a cleaner result than the first
+  because the search started from reading the code rather than from a
+  hypothesis about it.
+
+  **#52.** `fill_arc_aa` and `fill_ring_sector_aa` called `atan2` once
+  per sub-sample that passed the radius test, then normalized the
+  result into the span's own 2*pi window. A radius-300 wedge covers
+  roughly 360k pixels, so at the default supersample that is about 5.8
+  million transcendental calls for one wedge -- to answer a question
+  that never needed the angle at all, only which side of the two
+  boundary rays a sample falls on. `_AngleSpan` computes the two rays
+  once per wedge and decides each sample with cross-product signs: a
+  span of at most pi is the intersection of two half-planes, a wider
+  one the complement of the narrower gap it leaves.
+
+  1145ms -> 70.2ms on 24 wedges plus 8 ring sectors: 16x, and the
+  largest single speedup in the package so far.
+
+  Getting it exact took two rounds, and differential testing found
+  both failures where reading would not have. First version: wrong on
+  347 of 392,224 combinations, because a sample sitting exactly on a
+  boundary ray puts a cross product at zero and the sign that decides
+  membership is whatever the rounding produced. Second version: wrong
+  on exactly 1 -- a span where `end - start` rounds to exactly 2*pi
+  while `end` itself sits a few ULP below the sample's normalized
+  angle, so the angle form excludes a sliver that a "full turn is
+  always inside" shortcut includes. Both now fall back to the angle
+  form. That exhaustive test is in the suite; a hand-picked set would
+  have missed both.
+
+  **#53.** `FontCache` cached the resolved font path and the parsed
+  face, then stopped short of the third thing every glyph lookup
+  repeats: the decode itself. Each `glyph_path`/`glyph_metrics` call
+  still walked `loca`, read contours, points and flags, and recursed
+  through composite components. A `RawGlyphOutline` is in font design
+  units and depends on the glyph alone, not the size it is drawn at,
+  so the face is where it belongs -- one cache serving every size
+  drawn from it -- and the `ArcPointer` mechanism the face cache
+  already used applies unchanged.
+
+  36.3ms -> 32.4ms on 40 labels. Real, and much smaller than removing
+  a per-glyph decode suggests: glyph decoding was not where text
+  rendering spends its time, rasterization is. Worth recording as a
+  finding rather than a disappointment -- #50's interval-coverage
+  change did not help text either, because glyph bounding boxes are
+  too small for its per-pixel floor to matter. Whatever text costs
+  lives somewhere neither change touched, and a profile rather than a
+  third structural guess is what would find it.
+
+  This one merged on the design argument rather than the number: the
+  caching story was inconsistent, not incomplete by design, and the
+  measurement is supporting evidence. Both changes were verified
+  byte-identical by hashing rendered output -- text across rotated,
+  right-to-left and fallback-glyph cases, arcs across spans that cross
+  the atan2 discontinuity and exceed pi.
+
+  One process note worth keeping. The first attempt at measuring any of
+  this was worthless: the machine sat at a load average near 200 while
+  other work compiled, and identical code timed 99ms, 476ms and 235ms
+  across three consecutive runs. Both PRs were opened with the speedup
+  explicitly unclaimed, and the numbers added afterwards from an idle
+  machine, best-of-5 across three runs. A single reading taken during
+  the noisy period had put the arc baseline at 903ms; the repeated
+  median is 1145ms, so that one number was off by 27%.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
