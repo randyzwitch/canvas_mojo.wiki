@@ -1409,7 +1409,7 @@ this file came out of for the honest version of "why these names."
   median is 1145ms, so that one number was off by 27%.
 
 - **A performance pass over the whole package (2026-08-25/27, PRs #49
-  and #54-#61)** — prompted by asking where the code was still doing
+  and #54-#62)** — prompted by asking where the code was still doing
   "the simple version," then run to exhaustion. A realistic 1400x900
   chart -- gridlines, a 400-point area fill, three 1200-point series,
   600 markers, a donut, a gradient legend, 28 labels and a PNG encode
@@ -1497,8 +1497,27 @@ this file came out of for the honest version of "why these names."
   synthetic inputs at mixed timings, so the win is specific to one
   content shape and the default stands. And `fill_rect_gradient`
   measures 65ms in a microbenchmark of 9.6 million gradient pixels but
-  0.07ms in a real chart, which is where this pass stopped: further
-  work there would optimise the benchmark, not the library.
+  0.07ms in a real chart -- work there would optimise the benchmark, not
+  the library, and this is where the pass judged itself done.
+
+  One more case turned up anyway, from checking whether every hot loop
+  had actually received the treatment rather than assuming it had.
+  `write_bmp` (#62) had the identical pattern -- three checked reads
+  per pixel, and `.append()` used to build a buffer whose exact final
+  size (`file_size`) was already known and already used to reserve
+  capacity. Rewritten to allocate at that size with
+  `unsafe_uninit_length` and write every byte once by index, safe
+  because nothing reads `buf` before every byte has been written.
+
+  The end-to-end benchmark for this one was actively misleading: 13ms
+  to 41ms across identical runs, both before and after, because writing
+  several megabytes to disk dominates and swamps the encode cost in
+  noise. Isolating the encode step from the file write -- timing buffer
+  construction alone, with no `write_bytes` call -- gave the real
+  number: 4.30ms to 1.80ms, 2.4x. Worth carrying forward as a
+  measurement lesson distinct from the coding ones above: an operation
+  that touches disk needs the I/O separated out before its number means
+  anything.
 
 ## Bugs found and fixed along the way
 
