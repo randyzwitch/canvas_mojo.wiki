@@ -1408,6 +1408,98 @@ this file came out of for the honest version of "why these names."
   the noisy period had put the arc baseline at 903ms; the repeated
   median is 1145ms, so that one number was off by 27%.
 
+- **A performance pass over the whole package (2026-08-25/27, PRs #49
+  and #54-#61)** — prompted by asking where the code was still doing
+  "the simple version," then run to exhaustion. A realistic 1400x900
+  chart -- gridlines, a 400-point area fill, three 1200-point series,
+  600 markers, a donut, a gradient legend, 28 labels and a PNG encode
+  -- went from 430ms to 69ms, every step byte-identical. What the wins
+  actually were is more useful than the number:
+
+  **Redundant bounds checks.** `write_pixel` (#57) documented its own
+  contract as "the caller must already know (x, y) is inside" and then
+  bounds-checked three times per pixel anyway; `set_pixel` is the
+  checked entry point and stays that way. The Backlog's
+  `UnsafePointer` item said not to reach for this "before profiling
+  says the `List` bounds-checking is actually the bottleneck" --
+  profiling said so: 1.73ns checked against 0.26ns unchecked per byte.
+  fill_rect went 20x, and everything that writes a pixel moved with
+  it. #59 applied the same reading to the four hot per-byte loops --
+  deflate's match comparison (5.8x on deflate alone), `_adler32`,
+  `_unfilter_scanlines`, and `downsample`, which had been calling
+  `get_pixel` 3.8 million times for a check its own loop bounds
+  guaranteed. `Canvas.read_pixel` was added there because the pair was
+  asymmetric: `write_pixel` had existed as the unchecked counterpart
+  to `set_pixel` and `get_pixel` had none.
+
+  **Loop-invariant work rebuilt per iteration.** `draw_polyline_aa`
+  (#51, earlier) recomputed each segment's geometry once per
+  sub-sample. `fill_path_aa` (#60) rediscovered every edge from the
+  point lists on every sub-scanline -- two checked reads, a modulo and
+  two conversions before a y-range test that usually rejects it, four
+  times per pixel row. An edge table built once took text from 28.1ms
+  to 6.4ms for 40 labels: a glyph is many short curve-flattened edges
+  over a small area, so it asks that question constantly and rejects
+  nearly every answer. #61 moved the table to `aa_crossing.mojo` so
+  `fill_polygon_aa` shares it rather than growing a second copy.
+
+  **A conservative bound that was not tight.** `draw_line_aa` (#55)
+  bucketed candidate columns by a segment's *overall* x-range, so a
+  full-width diagonal was a candidate in every column of every row --
+  the entire bounding box, which is what the bucketing exists to
+  avoid. Bucketing by the segment's x-range at the row being swept
+  took 200 such lines from 2924ms to 104ms. The same PR made
+  `draw_line_aa` delegate to the polyline core rather than keep its
+  own bounding-box scan; that alone was worth 5%, and the bound was
+  the real fix.
+
+  **Sampling where arithmetic was exact and cheaper.** #50 (earlier)
+  counted AA coverage by interval instead of testing every sub-sample.
+  #52 replaced a per-sub-sample `atan2` in the wedge fills with
+  cross-product signs, 16x. #56 rewrote the ellipse membership test as
+  `x^2*ry^2 + y^2*rx^2 <= (rx*ry)^2`, removing four divisions per pixel
+  -- and removing all rounding, since every term is exact in Float64 at
+  any canvas size. #58 deferred `_adler32`'s modulo to once per NMAX
+  block, which is equal by proof rather than by measurement.
+
+  Almost none of this was a cleverer algorithm. It was work being done
+  repeatedly that needed doing once, and checks re-proving what the
+  surrounding code already guaranteed.
+
+  Two things worth keeping for whoever picks this up next.
+
+  **Guessing lost to measuring, consistently.** Text was predicted to
+  be decode-bound; caching decoded glyph outlines (#53) bought 12%,
+  and the actual cost was the edge scan. Deflate was predicted to be
+  bound by CRC-32 (it is 0.2% -- it runs over the compressed output,
+  not the raw image), then by an O(n) `pop(0)` in the match finder
+  (removing the cap entirely made deflate *slower*, 43ms to 90ms),
+  then by the `Dict` of chains. That last one was built out fully as
+  zlib's `head`/`prev` flat arrays, measured, and thrown away: no gain
+  on large inputs and a 12x regression on small ones, since it
+  allocates 768KB per call regardless of input size. The real answer
+  was the byte-comparison loop, which the `_MAX_CHAIN` scaling table
+  had been pointing at the whole time.
+
+  **A benchmark lied and nearly shipped.** The edge table appeared to
+  make `fill_path_aa` flat in edge count out to 131,072 edges. That is
+  not physically possible, which is the only reason it got a second
+  look: the benchmark subdivided a rectangle's *top* edge, which is
+  horizontal, and horizontal edges are excluded from the table at
+  build time. It was measuring exclusion, not scanning. Rebuilt with a
+  zigzag, the honest figure is 1.5x at 4099 edges -- and the first
+  implementation, which read the table through checked indexing, was
+  19% *slower* than what it replaced.
+
+  Two findings were recorded rather than acted on. `_MAX_CHAIN` at 16
+  rather than 32 makes deflate 34% faster and the output slightly
+  smaller on chart-like content, but the two are byte-identical on
+  synthetic inputs at mixed timings, so the win is specific to one
+  content shape and the default stands. And `fill_rect_gradient`
+  measures 65ms in a microbenchmark of 9.6 million gradient pixels but
+  0.07ms in a real chart, which is where this pass stopped: further
+  work there would optimise the benchmark, not the library.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:

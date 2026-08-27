@@ -9,9 +9,21 @@ built and the reasoning behind it, see [Changelog](Changelog).
 ## Deferred on purpose, not forgotten
 
 - **`UnsafePointer`-backed buffer** instead of `List[UInt8]` — a
-  performance path, not a correctness one. Don't reach for it before
-  profiling says the `List` bounds-checking is actually the
-  bottleneck.
+  performance path, not a correctness one. This item's own condition
+  was "don't reach for it before profiling says the `List`
+  bounds-checking is actually the bottleneck," and profiling has since
+  said so: a checked byte write measures 1.73ns against 0.26ns
+  unchecked, which at three bytes a pixel was roughly half the cost of
+  a solid fill.
+  
+  What that produced was narrower than this item, though, so the item
+  stands. Storage is still a `List`; only the paths that had already
+  established their bounds read and write through `unsafe_ptr` --
+  `Canvas.write_pixel`/`read_pixel`, and the hot per-byte loops in
+  deflate, the PNG codec and `downsample` (see the Changelog).
+  `set_pixel`/`get_pixel` remain the checked entry points. Changing
+  what `Canvas` *owns* is a different and larger question, and nothing
+  has needed it: the measured cost was the check, not the container.
 - **Blend modes beyond src-over** (multiply, screen, overlay, the rest
   of the Porter-Duff/CSS set) — a real raster feature, but nothing
   built so far has asked for one. Add when a concrete caller needs it,
