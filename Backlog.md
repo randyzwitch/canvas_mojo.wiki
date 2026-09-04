@@ -8,6 +8,14 @@ built and the reasoning behind it, see [Changelog](Changelog).
 
 ## Deferred on purpose, not forgotten
 
+Two entries have left this list by being built rather than by being
+reconsidered: **non-rectangular clipping**, now
+`Canvas.push_clip_path` (an antialiased coverage mask, nested and
+intersected, with `pop_clip_path` to match), and **canvas-to-canvas
+compositing**, now `canvas.compose.draw_canvas` (offset, clip-aware,
+with an optional layer opacity). Both are in the source rather than
+the Changelog, which has not caught up with them yet.
+
 - **`UnsafePointer`-backed buffer** instead of `List[UInt8]` — a
   performance path, not a correctness one. This item's own condition
   was "don't reach for it before profiling says the `List`
@@ -32,46 +40,21 @@ built and the reasoning behind it, see [Changelog](Changelog).
 - **Named color palettes** — deliberately removed once already (see
   `color.mojo`'s history); belongs in an opt-in module if it ever
   comes back, not the core `Color` type.
-- **Non-rectangular clipping** (clip to an arbitrary path/polygon, not
-  just `push_clip`'s axis-aligned rect). Considered directly against
-  the "solid chart-rendering foundation" question, not just left
-  unexamined:
-  a plot area -- the thing a clip actually exists to protect, keeping
-  a line/bar/area series from drawing past its own axes -- is
-  overwhelmingly rectangular in real charts; the primitives that
-  natively *aren't* rectangular (`fill_arc`/`fill_ring_sector` for
-  wedges/donuts) already bound their own drawing via their own angle/
-  radius membership test and never needed a canvas-level clip to do
-  it. A path-shaped clip is also a materially bigger feature than it
-  sounds -- correctly antialiasing content *at* a clip's own curved
-  boundary needs the same kind of per-pixel coverage math
-  `fill_path_aa` just added, but applied as a *mask over subsequent
-  drawing* rather than a one-shot fill, a real, separable feature with
-  no concrete caller yet, not a small extension of the rect clip
-  stack.
-- **Canvas-to-canvas compositing/blitting** (drawing one `Canvas` onto
-  another at an offset, e.g. compositing a pre-rendered legend swatch
-  or background layer into a main chart). Deliberately *not* wrapped
-  in a dedicated function: `Canvas` is `Copyable` and already exposes
-  `get_pixel`/`set_pixel` publicly, so this is a direct few-line loop
-  any caller (this module or a downstream charting layer) can already
-  write today,
-  nested `for`/`set_pixel(dst_x+x, dst_y+y, src.get_pixel(x,y))` --
-  the same "don't build a wrapper for something already trivially
-  expressible" reasoning `Transform2D`'s own docstring gives for not
-  offering data-range convenience constructors.
 - **Point-in-shape hit-testing as public API** (e.g. "is pixel (x,y)
   inside this bar" for hover/tooltip interactivity). `_point_in_
-  polygon`/`_point_in_subpaths` (`primitives.mojo`/`path.mojo`) exist
-  now as a side effect of `fill_polygon_aa`/`fill_path_aa`'s own
-  coverage math and are trivially promotable to public names later,
-  but nothing here promotes them today: real hit-testing in a chart
-  is overwhelmingly a data-space question ("which data point is
-  nearest the cursor," answered against the chart's own scales) that
-  a downstream charting layer already has everything it needs to
-  answer without ever touching a rendered raster, not a canvas-level
-  concern to
-  design speculatively ahead of a concrete interactive use case.
+  polygon`/`_point_in_subpaths` (`shapes/polygon_fill.mojo`/
+  `path.mojo`) exist as reference implementations the antialiased
+  fills are checked against, and are trivially promotable to public
+  names later, but nothing here promotes them today: real hit-testing
+  in a chart is overwhelmingly a data-space question ("which data
+  point is nearest the cursor," answered against the chart's own
+  scales) rather than a canvas-level one. Two pieces of that
+  data-space answer have since been built, which is what a caller
+  actually reaches for: `Transform2D.inverse_point` maps a pixel back
+  to the data-space point it came from, and `Path.bounds()` gives a
+  shape's box for a coarse first pass. A per-pixel "inside this exact
+  outline" test on top of those is still speculative without a
+  concrete interactive use case.
 - **Marker/symbol shape presets** (star, cross, diamond, triangle --
   common scatter-plot marker shapes beyond a plain circle). Considered
   and deliberately left out: every one of these is already directly
@@ -85,16 +68,16 @@ built and the reasoning behind it, see [Changelog](Changelog).
   knows which marker set an actual chart type wants, not `canvas`
   guessing ahead of time.
 - **Selectable line joins/caps for hard-edged strokes** (miter/bevel/
-  round, the way SVG/Canvas stroke APIs expose them). Not built:
-  `draw_polyline_aa`/`draw_polygon_aa`'s per-sample "minimum distance
-  across all segments" coverage test already produces a round-join-
-  like result implicitly, with no join parameter needed, and thick
-  hard-edged strokes with sharp/beveled corners haven't come up as a
-  concrete chart-rendering need (thick stroked lines in charts are more often
-  reached via `fill_path`/`fill_path_aa` -- a filled ribbon shape --
-  than via a literal wide stroked polyline with a chosen join style).
-  Real, isolable feature if a concrete need shows up later, not
-  forgotten.
+  round on `draw_line`/`draw_polyline`/`draw_polygon`, the way SVG and
+  Canvas stroke APIs expose them). The *antialiased* strokes have had
+  real `LineCap` and `LineJoin` parameters since the stroke was
+  rewritten to fill its own outline, so this is now only about the
+  hard-edged family -- which is definitionally 1px Bresenham, where a
+  join style has nothing to act on. A thick hard-edged stroke with a
+  chosen join would mean giving those functions a width first, and
+  thick strokes in charts are reached through the antialiased path or
+  through `fill_path`/`fill_path_aa` as a filled ribbon instead. Real,
+  isolable feature if a concrete need shows up.
 - **Sub-pixel-positioned axis-aligned rects** (`fill_rect` taking
   `Float64` bounds with edge antialiasing, instead of today's `Int`-
   only, always-pixel-aligned bounds). Considered specifically for
