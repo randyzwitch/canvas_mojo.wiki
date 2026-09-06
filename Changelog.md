@@ -1680,17 +1680,17 @@ this file came out of for the honest version of "why these names."
   uneven (Firefox honors it, Chrome largely does not), which the
   docstring says. Both settings are on the `DrawTarget` trait.
 
-- **`vector/pdf.mojo`** -- `PdfCanvas`, a one-page PDF as the third
+- **`vector/pdf.mojo`** -- `PdfCanvas`, a PDF document as the third
   `DrawTarget` (2026-09-06, closes #241). Built to that issue's
-  scoping: the path operators map one to one onto `Path` (`m`, `l`,
-  `c`, `h`; a quadratic raised to its cubic, an `arc_to` as
-  quarter-turn cubics), the two fill rules onto `f`/`f*`, strokes
-  onto `w`/`J`/`j`/`M`/`d`/`S`, and the transform onto `cm` inside a
-  `q`/`Q` pair around each element -- the same "per element, no CTM
-  state" arrangement `SvgCanvas` uses with its `transform` attribute,
-  so the two vector backends share a shape. The content stream opens
-  with `1 0 0 -1 0 h cm`, which flips PDF's y-up page onto the
-  canvas's y-down pixels; every coordinate then goes through
+  scoping and then past it: the path operators map one to one onto
+  `Path` (`m`, `l`, `c`, `h`; a quadratic raised to its cubic, an
+  `arc_to` as quarter-turn cubics), the two fill rules onto `f`/`f*`,
+  strokes onto `w`/`J`/`j`/`M`/`d`/`S`, and the transform onto `cm`
+  inside a `q`/`Q` pair around each element -- the same "per element,
+  no CTM state" arrangement `SvgCanvas` uses with its `transform`
+  attribute, so the two vector backends share a shape. The content
+  stream opens with `1 0 0 -1 0 h cm`, which flips PDF's y-up page
+  onto the canvas's y-down pixels; every coordinate then goes through
   unchanged and one unit is one point. Translucency and blend modes
   are `ExtGState` resources (`/ca`, `/CA`, `/BM`), deduplicated by
   body; clips are `re W n`/`W n` inside a `q` that `pop_clip` closes,
@@ -1698,30 +1698,49 @@ this file came out of for the honest version of "why these names."
   outside any element's own `cm`; linear and radial gradients are
   axial and radial shadings with a Type 2 function between two stops
   or a Type 3 stitching over more, clipped to the shape and painted
-  with `sh`. Text is glyph outlines through a new
-  `canvas.text.text_path`, the raster layout's exact placement as one
-  `Path`, so a PDF label sits where the PNG's does and no font is
-  embedded (subsetting is the follow-up; text is not selectable until
-  then). Annotated groups are marked content
-  (`/Span << /Alt (title) >> BDC ... EMC`). The stream is
+  with `sh`; a `Canvas` goes in through `draw_image` as an image
+  XObject with a soft mask for its alpha; `new_page` starts another
+  page, of the same size or its own. Annotated groups are marked
+  content (`/Span << /Alt (title) >> BDC ... EMC`). Every stream is
   Flate-compressed through this package's `deflate` with the zlib
-  header and Adler-32 trailer `read_png` already knew about.
+  framing `read_png` already knew about.
+
+  Text is real text, which is what turned this from a figure format
+  into a document one. `draw_text` runs the raster `_layout_block` --
+  the same shaping, kerning, alignment and rotation -- and writes each
+  run of glyphs from one font as a `TJ` with the kerning as
+  adjustments, positioned by a text matrix that folds the rotation
+  and the page flip together (`c s s -c x y Tm`). The font is embedded
+  by `vector/pdf_font.mojo` as a composite `Type0` font under
+  `Identity-H`, so a glyph index is its own two-byte code and the
+  viewer draws exactly the glyphs the shaper chose; a `ToUnicode` map
+  makes them selectable and copyable, with a ligature mapped to every
+  character it absorbed, which took teaching `_ShapedGlyph` to carry
+  its cluster's characters (`chars`) rather than the one codepoint it
+  had. A TrueType font is subset -- `head`, `hhea`, `maxp`, `hmtx`,
+  the hinting tables, and a `glyf`/`loca` rebuilt with unused glyphs
+  empty and a used composite's components kept, indices unchanged so
+  `CIDToGIDMap` stays `/Identity`; a CFF OpenType font is embedded
+  whole as `FontFile3`. A glyph a fallback font supplied (CJK under a
+  Latin family) embeds that font alongside. Checked with poppler:
+  `pdffonts` lists every font as embedded, subset and with Unicode;
+  `pdftotext` returns the strings drawn, `fi` and 日本語 included;
+  `pdftoppm` beside `write_png` of the same text puts every glyph
+  where the raster put it.
 
   Not expressible, and said so: Porter-Duff operators beyond
   source-over, alpha on gradient stops, conic gradients,
-  `ColorSpace.LINEAR`, and image drawing.
+  `ColorSpace.LINEAR`, and color bitmap glyphs (emoji), which have no
+  outline in the embedded program.
 
-  Checked two ways. The tests read the operators back from
-  `content()` and the file from `to_bytes(compress=False)`: what each
-  call becomes, the resources it registers, the cross-reference
-  table's offsets each landing on their object, and the compressed
-  stream inflating to the readable one. And a scene drawn through
-  `Canvas` and `PdfCanvas` -- every primitive, translucency, dashes,
-  a nonzero star with a miter stroke, a three-stop gradient, a
-  rotated MULTIPLY rect, text -- rendered through `pdftoppm` at 72dpi
-  beside `write_png`, differing on 1.2% of pixels, all of them
-  anti-aliased edges. `examples/vector.mojo` now writes the PDF beside
-  its PNG and SVG.
+  The tests read the operators back from `content()` and the file
+  from `to_bytes(compress=False)`: what each call becomes, the
+  resources it registers, the font objects and their map, pages and
+  images, the cross-reference table's offsets each landing on their
+  object, and the compressed stream inflating to the readable one. A
+  scene of every primitive rendered through `pdftoppm` beside
+  `write_png` differs on 1.2% of pixels, all anti-aliased edges.
+  `examples/vector.mojo` writes the PDF beside its PNG and SVG.
 
 ## Bugs found and fixed along the way
 
