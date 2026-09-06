@@ -1742,6 +1742,57 @@ this file came out of for the honest version of "why these names."
   `write_png` differs on 1.2% of pixels, all anti-aliased edges.
   `examples/vector.mojo` writes the PDF beside its PNG and SVG.
 
+- **Second performance pass, across the package** (2026-09-06). Six
+  places, each measured first; the numbers in the PR are the bench's
+  and the ones here are the phase timings that chose the change.
+
+  `write_png` compressed every image twice, unfiltered and Sub-
+  filtered, keeping the smaller -- and with the #172 matcher the
+  Sub-filtered rows only win on noise now, so on a chart the second
+  deflate was pure cost. libpng's residual heuristic was tried and
+  picked Sub on every chart; the choice is now made on a sample,
+  every eighth row deflated both ways, which agreed with the full
+  comparison on the scene, the gradient and the noise image. 21ms to
+  12ms on the scene.
+
+  Gradient rect fills ran per pixel on one core. `_fill_rect_source`
+  is banded like the sweep, and `GradientStops.color_at` reads its
+  stops through a pointer instead of copying a stop per probe (the
+  arithmetic is unchanged, so the golden images are). 600x400:
+  3.66ms to 0.32ms.
+
+  A translucent solid fill over an opaque canvas (`Canvas.fill`,
+  `fill_rect` with alpha) took the hoisted scalar blend per pixel;
+  four opaque destination pixels now go through one sixteen-lane
+  vector of the same multiply-and-shift `_div255`, which a first
+  attempt with the add-and-shift form got wrong by one level and the
+  golden test caught. 767us to 281us on 800x600.
+
+  The JPEG inverse DCT is now two passes of eight-lane vectors -- a
+  row's eight outputs are the sum over its frequencies of the
+  coefficient times that frequency's basis vector, zero coefficients
+  skipped -- with the clamp and level shift vectorized too. 1600x1200
+  4:2:0: 66ms to 48ms.
+
+  A first `draw_text` on a fresh `FontCache` cost 20-40ms, and it was
+  not the parse (a face parses in 0.4ms, its GSUB in 0.03ms) but font
+  discovery: a thousand entries under the font directories, each a
+  `stat` or a `realpath` and every font file opened and read at three
+  offsets. Both halves are now banded across cores, the walk level by
+  level. 20-40ms to 7-15ms; the syscalls do not scale the way
+  arithmetic does.
+
+  The gradient path fill's paint pass intersects each row with the
+  canvas and clip once and writes through `write_pixel`, as the
+  sweep does. It did not move the bench row, which is the sampled
+  even-odd sweep producing the mask rather than the paint.
+
+  Looked at and left: the dashed polyline already dashes
+  geometrically into simple runs for the area rasterizer, so its cost
+  over solid is the extra runs and caps; and the even-odd sweep on a
+  large curved path stays at 8x the area resolve's per-cell cost,
+  since the rule needs the discrete winding per sample.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
