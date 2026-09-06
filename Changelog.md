@@ -1613,6 +1613,37 @@ this file came out of for the honest version of "why these names."
   coverage-based wedge would be a separate primitive rather than a
   faster loop.
 
+- **`io/jpeg.mojo`** -- `read_jpeg`/`decode_jpeg`, a baseline JPEG
+  decoder (2026-09-06). The one input format `read_png` left open
+  for image and pattern fills, written against ITU T.81 the way
+  `deflate.mojo` was written against RFC 1951: marker walk, DQT and
+  DHT tables, the frame header, an optional restart interval, and
+  the scan decoded MCU by MCU -- Huffman-coded DC differences and
+  run/size AC pairs in zigzag order, dequantized, through a separable
+  floating-point inverse DCT into per-component planes. The Huffman
+  decode is Annex F.2.2.3 with a nine-bit lookup ahead of it, the same
+  shape as inflate's. Scope is baseline and extended sequential
+  Huffman (SOF0/SOF1), 8-bit, 1 or 3 components, any sampling
+  factors, with or without restart markers; progressive, lossless,
+  arithmetic, 12-bit and CMYK files raise with the reason.
+
+  The part that took a second pass was chroma upsampling. Nearest-
+  sample upsampling of a 4:2:0 file differed from libjpeg by up to 78
+  levels at chroma edges; libjpeg's default is its "fancy" triangle
+  filter (three parts the nearest sample to one part the next, with
+  a specific rounding per output column), and matching it, from
+  jdsample.c's h2v1/h2v2/h1v2 kernels unified into one column-sum
+  form, brought every fixture to within 3 levels of libjpeg's own
+  decode -- the inverse DCT here is float where libjpeg's default is
+  integer, which is where the last level or two comes from. Fixtures
+  under tests/jpeg/ are Pillow-written files beside PNGs of Pillow's
+  decode: 4:4:4, 4:2:0, 4:2:2 at an odd size, grayscale, restart
+  intervals, and a progressive file for the error path.
+
+  A 1600x1200 4:2:0 file decodes in 66ms, about 60% entropy decode
+  and 30% inverse DCT; an integer AAN transform and a vectorized
+  color conversion are the obvious next steps if a caller needs more.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
