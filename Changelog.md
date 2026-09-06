@@ -1572,6 +1572,47 @@ this file came out of for the honest version of "why these names."
   of the library closes that. Measure with the machine quiet: another
   session's test run was found using 20 cores mid-measurement.
 
+- **read_png, the compose blit, draw_shadowed, and the blur's stage
+  handoff** (2026-09-06, #266, stacked on #265). The rest of the rows
+  the survey had flagged, plus two that were measured and left.
+
+  `read_png` at 9.5ms for an 800x600 file was not the Huffman decode:
+  the file was 9KB, so inflate's time was the back-reference copies,
+  appended a byte at a time through a checked read, and `resize` on
+  its own grows to the exact length, which reallocates the output
+  every few hundred bytes. The output now grows geometrically once per
+  run and the run is copied in doubling chunks of sixteen-byte
+  vectors -- the first `dist` bytes never overlap their source, and
+  each chunk written makes the next twice as long -- since the
+  compiler's aliasing check refuses a `memcpy` within one buffer. A
+  nine-bit lookup table (`_Huffman.fast`) decodes short codes in one
+  step for the files where decode does dominate; `align_to_byte` had
+  to learn to hand whole buffered bytes back, since a peek now
+  buffers past the current code. Unfiltering and the scanline-to-
+  canvas step were each 1.5-2.5ms of per-byte appends and are now
+  pointer loops into buffers sized up front. 9.5ms to 2.5ms.
+
+  `draw_canvas`'s axis-aligned blit blended every translucent source
+  pixel with the general source-over and its divide, while
+  `write_pixel` had long taken the division-free form over an opaque
+  destination; the blit now does the same. 1835us to 680us
+  translucent. `draw_shadowed`'s tint pass went through
+  `read_pixel`/`write_pixel` per pixel; through pointers it is 50us
+  instead of 343us on a 300x200 layer, and the shadow end to end is
+  0.9ms from 4.65ms. The blur's vertical stages each copied the row
+  the previous one emitted; the previous stage now writes straight
+  into the next one's ring slot, about a tenth off the blur.
+
+  Left alone, with the numbers: the even-odd sweep's band count was
+  the first candidate for the work-based rule the area rasterizer got
+  in #265, but measured through 64 bands it keeps improving on both a
+  curved and a large convex shape -- its per-cell cost is 8x the area
+  resolve's, so a band is worth dispatching at any size the threshold
+  admits. The small-arc row (2000 wedges at r=4) costs 3.4ns per
+  sub-sample of the 4x4 grid; that is the sampling structure, and a
+  coverage-based wedge would be a separate primitive rather than a
+  faster loop.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:

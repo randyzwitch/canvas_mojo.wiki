@@ -32,29 +32,17 @@ the Changelog, which has not caught up with them yet.
   `set_pixel`/`get_pixel` remain the checked entry points. Changing
   what `Canvas` *owns* is a different and larger question, and nothing
   has needed it: the measured cost was the check, not the container.
-- **Blend modes beyond src-over** (multiply, screen, overlay, the rest
-  of the Porter-Duff/CSS set) — a real raster feature, but nothing
-  built so far has asked for one. Add when a concrete caller needs it,
-  not speculatively. (Gradient fills are no longer on this list --
-  see `gradient.mojo` in the [Changelog](Changelog).)
-- **Named color palettes** — deliberately removed once already (see
-  `color.mojo`'s history); belongs in an opt-in module if it ever
-  comes back, not the core `Color` type.
-- **Point-in-shape hit-testing as public API** (e.g. "is pixel (x,y)
-  inside this bar" for hover/tooltip interactivity). `_point_in_
-  polygon`/`_point_in_subpaths` (`shapes/polygon_fill.mojo`/
-  `path.mojo`) exist as reference implementations the antialiased
-  fills are checked against, and are trivially promotable to public
-  names later, but nothing here promotes them today: real hit-testing
-  in a chart is overwhelmingly a data-space question ("which data
-  point is nearest the cursor," answered against the chart's own
-  scales) rather than a canvas-level one. Two pieces of that
-  data-space answer have since been built, which is what a caller
-  actually reaches for: `Transform2D.inverse_point` maps a pixel back
-  to the data-space point it came from, and `Path.bounds()` gives a
-  shape's box for a coarse first pass. A per-pixel "inside this exact
-  outline" test on top of those is still speculative without a
-  concrete interactive use case.
+- **Named color palettes** were removed from `Color` once (see
+  `color.mojo`'s history) and came back on their own terms as
+  `canvas.named_colors` (#222): the CSS names as comptime constants in
+  an opt-in module, not on the core type. What stays deferred is a
+  *palette* -- an ordered set for categorical series -- which is chart
+  vocabulary and belongs one layer up.
+- **Point-in-shape hit-testing** left this list with #213:
+  `Path.in_fill` and `Path.in_stroke` are public, under either fill
+  rule, alongside `Transform2D.inverse_point` for the data-space
+  question ("which data point is nearest the cursor") that a chart
+  usually asks first and `Path.bounds()` for a coarse pass.
 - **Marker/symbol shape presets** (star, cross, diamond, triangle --
   common scatter-plot marker shapes beyond a plain circle). Considered
   and deliberately left out: every one of these is already directly
@@ -78,19 +66,15 @@ the Changelog, which has not caught up with them yet.
   thick strokes in charts are reached through the antialiased path or
   through `fill_path`/`fill_path_aa` as a filled ribbon instead. Real,
   isolable feature if a concrete need shows up.
-- **Sub-pixel-positioned axis-aligned rects** (`fill_rect` taking
-  `Float64` bounds with edge antialiasing, instead of today's `Int`-
-  only, always-pixel-aligned bounds). Considered specifically for
-  tightly-packed bar charts/histograms, where many adjacent bars each
-  independently rounding their edges to the nearest pixel can
-  accumulate a visible width wobble across a wide chart. Left out for
-  now: every other primitive in this package (including `Transform2D`
-  itself, which rounds data-to-pixel positions down to a `Point`) is
-  consistently integer-pixel-positioned, and introducing float bounds
-  for exactly one primitive would be a real, isolated exception to
-  that convention rather than a small addition -- worth building if a
-  concrete chart surfaces visible wobble, not speculatively ahead of
-  one.
+- **Anti-aliased axis-aligned rects** (`fill_rect` with `Float64`
+  bounds and edge coverage). Since #244 every `Int`-taking primitive
+  on the trait has a `Float64` overload, and `fill_rect`'s snaps each
+  edge to the nearest pixel boundary -- so a tightly-packed bar chart
+  no longer accumulates a width wobble from each bar rounding on its
+  own, which was the case that raised this. What remains deferred is
+  a rect whose edges carry partial coverage: that is `Path.rect` with
+  `fill_path_aa` today, and a dedicated primitive is worth building
+  only if that route measures as a cost in a real chart.
 
 ## Explicitly out of scope for `canvas`
 
