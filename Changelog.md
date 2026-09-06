@@ -1519,6 +1519,59 @@ this file came out of for the honest version of "why these names."
   that touches disk needs the I/O separated out before its number means
   anything.
 
+- **Nonzero fills band the deposit with the resolve; the blur
+  streams per band** (2026-09-06, #265). Two rows of `pixi run bench`
+  stood out of proportion to their neighbors and were traced rather
+  than guessed at.
+
+  `fill_path_aa` under `FillRule.NONZERO` on the 39-curve path took
+  twice the even-odd sweep, after #171 had made the area rasterizer
+  the faster of the two on glyphs. Phase timing found the deposit
+  taking 920us inside the real call against 290us on its own: the
+  resolve's 64 bands had pulled the accumulator's lines into their
+  caches, and the next call's deposit -- once, on the main thread --
+  paid a coherence miss reclaiming each one. `canvas.aa_area` now
+  finds each row's span first (`_row_spans`, a walk over the edges
+  that keeps only the columns), which sizes the work before it is
+  done, decides the banding and tells each band what to zero; each
+  band then deposits into an accumulator of its own and resolves it in
+  the same task, so nothing crosses between caches. Interior runs --
+  cells nothing was deposited into, where the prefix sum holds --
+  go to `Canvas._fill_region` as one span. Band count is the work
+  over `_CELLS_PER_BAND`, from the measured ~1.2us to create a task.
+  1249us to 438us, output byte-identical across every variant tried
+  (opaque, translucent, transparent backdrop, clip rect, clip path,
+  blend mode, stroke, polygon, transformed); a glyph-sized fill pays
+  about half a microsecond for the pre-pass.
+
+  `blur` at 800x600 took 14ms at radius 4 and grew with radius, which
+  a running-sum box blur should not. It was three boxes x two
+  directions x four Float64 planes = 24 task dispatches at ~80us each,
+  and 24 passes over a 3.8MB plane on a machine whose parallel copy
+  bandwidth measured 50GB/s. Two rewrites: first four interleaved
+  Float32 lanes per pixel (one vector step per channel set) with the
+  three horizontal sweeps fused per row band, which reached 3.2ms and
+  then stalled on the vertical pass's strided access and, when banded
+  by rows with a halo, on the band buffers spilling the 512KB L2; then
+  the shipped form, one task per row band that streams each row
+  through conversion, three horizontal sweeps in a row buffer, and
+  three ring-buffered vertical stages (`_VStage`) that emit a row the
+  moment its window is complete, the last writing back to the canvas.
+  The working set is a few hundred kilobytes whatever the canvas
+  size. 14295us to 1362us at r=4, 21928us to 2775us at r=16; output
+  identical at r=4 and r=8, within one level on 20 of 1.9M bytes at
+  r=16.
+
+  What the pass could not fix, recorded so the next one does not
+  re-derive it: on this machine (3970X, `schedutil` governor) a
+  pure-L1 vector loop with nothing shared runs 1.7x slower per task at
+  8 concurrent tasks and 2.8x at 64, with a 2x spread between
+  identical tasks, while a latency-bound scalar spin scales cleanly.
+  Short parallel bursts pay for clock ramp and SMT sharing, so the
+  blur's ~1.4ms is about 5x its arithmetic floor and no restructuring
+  of the library closes that. Measure with the machine quiet: another
+  session's test run was found using 20 cores mid-measurement.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
