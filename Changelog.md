@@ -1644,6 +1644,42 @@ this file came out of for the honest version of "why these names."
   and 30% inverse DCT; an integer AAN transform and a vectorized
   color conversion are the obvious next steps if a caller needs more.
 
+- **`ColorSpace`: linear-light blending and gradient interpolation**
+  (2026-09-06). Until now every blend and every gradient step mixed
+  the stored sRGB bytes directly, which is what browsers and Cairo do
+  and what most callers expect, and which makes a 50% black-over-white
+  come out as byte 128 rather than the 188 that reflects half the
+  light, and a red-to-green ramp sag through a dark brown middle.
+  `ColorSpace.LINEAR` is the opt-in alternative, in two places that
+  are set independently because they are asked for independently:
+  `Canvas.set_color_space` for source-over blends (anti-aliased edges,
+  translucent fills, composites -- everything that reaches the pixels
+  through `write_pixel`), and `GradientStops.set_color_space`, with
+  forwarders on the three gradients, for the ramp. `save`/`restore`
+  carry the canvas's space like the blend mode. Porter-Duff operators
+  and the blend modes stay in sRGB either way, since those are
+  defined on the encoded values and a caller choosing MULTIPLY wants
+  the multiply they know.
+
+  The conversion is the IEC 61966-2-1 transfer function as two lookup
+  tables in a `_Transfer` struct -- 256 entries to linear and 4096
+  back, twelve bits being what it takes for every byte to round-trip,
+  including the steep first few near black -- built on demand, since
+  a canvas that never leaves sRGB should not pay for the 4096 `pow`
+  calls. Mojo has no module-level variables and a `comptime` List
+  cannot be indexed at runtime without materializing it, so the
+  tables live on the `Canvas` and the `GradientStops` that use them.
+  The default path gained one predictable branch per translucent
+  pixel; the bench rows that exercise it did not move.
+
+  `SvgCanvas` carries the same two settings as markup: under LINEAR
+  each element gets `color-interpolation="linearRGB"`, and a
+  linear-light ramp gets it on its `<linearGradient>` or
+  `<radialGradient>`. That is the correct SVG 1.1 property for both
+  alpha compositing and gradient interpolation; viewer support is
+  uneven (Firefox honors it, Chrome largely does not), which the
+  docstring says. Both settings are on the `DrawTarget` trait.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
