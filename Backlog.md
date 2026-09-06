@@ -75,6 +75,29 @@ the Changelog, which has not caught up with them yet.
   a rect whose edges carry partial coverage: that is `Path.rect` with
   `fill_path_aa` today, and a dedicated primitive is worth building
   only if that route measures as a cost in a real chart.
+- **Progressive JPEG** (`read_jpeg` raises on SOF2). Baseline covers
+  what cameras and most encoders write by default; progressive needs
+  a coefficient buffer for the whole image and the spectral-selection
+  and successive-approximation passes on top of it, roughly the size
+  of the baseline decoder again. Worth building when a caller has a
+  progressive file in hand, not before.
+- **CFF subsetting in `PdfCanvas`**. A CFF-flavored OpenType font is
+  embedded whole (`FontFile3`), which is correct but adds the entire
+  file per document -- a few hundred kilobytes for a Nimbus face --
+  where a TrueType font adds a few kilobytes of subset. Subsetting a
+  CFF program means rewriting its INDEX structures and charset, a
+  separate job from the `glyf`/`loca` rebuild `pdf_font.mojo` does.
+  Do it if PDF size with CFF fonts turns out to matter to someone.
+- **Color emoji and text on a path in `PdfCanvas`**. A color bitmap
+  glyph has no outline in the embedded program and draws nothing;
+  text on a path has no `DrawTarget` form and stays raster and SVG
+  only. Both are reachable through `text_outline`/`text_path` as
+  shapes today, which is what a chart needs of them.
+- **Linear-light blending in `SvgCanvas` and `PdfCanvas`**. The SVG
+  backend asks for it with `color-interpolation="linearRGB"` and
+  viewers mostly ignore the request; PDF has no such switch. Both keep
+  the setting for `color_space` and otherwise leave it to the raster
+  backend, which is the only place it can be guaranteed.
 
 ## Explicitly out of scope for `canvas`
 
