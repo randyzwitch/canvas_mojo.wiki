@@ -1680,6 +1680,49 @@ this file came out of for the honest version of "why these names."
   uneven (Firefox honors it, Chrome largely does not), which the
   docstring says. Both settings are on the `DrawTarget` trait.
 
+- **`vector/pdf.mojo`** -- `PdfCanvas`, a one-page PDF as the third
+  `DrawTarget` (2026-09-06, closes #241). Built to that issue's
+  scoping: the path operators map one to one onto `Path` (`m`, `l`,
+  `c`, `h`; a quadratic raised to its cubic, an `arc_to` as
+  quarter-turn cubics), the two fill rules onto `f`/`f*`, strokes
+  onto `w`/`J`/`j`/`M`/`d`/`S`, and the transform onto `cm` inside a
+  `q`/`Q` pair around each element -- the same "per element, no CTM
+  state" arrangement `SvgCanvas` uses with its `transform` attribute,
+  so the two vector backends share a shape. The content stream opens
+  with `1 0 0 -1 0 h cm`, which flips PDF's y-up page onto the
+  canvas's y-down pixels; every coordinate then goes through
+  unchanged and one unit is one point. Translucency and blend modes
+  are `ExtGState` resources (`/ca`, `/CA`, `/BM`), deduplicated by
+  body; clips are `re W n`/`W n` inside a `q` that `pop_clip` closes,
+  with the transform baked into the clip's points since a clip sits
+  outside any element's own `cm`; linear and radial gradients are
+  axial and radial shadings with a Type 2 function between two stops
+  or a Type 3 stitching over more, clipped to the shape and painted
+  with `sh`. Text is glyph outlines through a new
+  `canvas.text.text_path`, the raster layout's exact placement as one
+  `Path`, so a PDF label sits where the PNG's does and no font is
+  embedded (subsetting is the follow-up; text is not selectable until
+  then). Annotated groups are marked content
+  (`/Span << /Alt (title) >> BDC ... EMC`). The stream is
+  Flate-compressed through this package's `deflate` with the zlib
+  header and Adler-32 trailer `read_png` already knew about.
+
+  Not expressible, and said so: Porter-Duff operators beyond
+  source-over, alpha on gradient stops, conic gradients,
+  `ColorSpace.LINEAR`, and image drawing.
+
+  Checked two ways. The tests read the operators back from
+  `content()` and the file from `to_bytes(compress=False)`: what each
+  call becomes, the resources it registers, the cross-reference
+  table's offsets each landing on their object, and the compressed
+  stream inflating to the readable one. And a scene drawn through
+  `Canvas` and `PdfCanvas` -- every primitive, translucency, dashes,
+  a nonzero star with a miter stroke, a three-stop gradient, a
+  rotated MULTIPLY rect, text -- rendered through `pdftoppm` at 72dpi
+  beside `write_png`, differing on 1.2% of pixels, all of them
+  anti-aliased edges. `examples/vector.mojo` now writes the PDF beside
+  its PNG and SVG.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
