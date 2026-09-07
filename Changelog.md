@@ -1898,6 +1898,65 @@ this file came out of for the honest version of "why these names."
   machine had a non-ASCII filename, which is the whole reason it took
   a second platform to see.
 
+- **Every primitive on exact-area coverage** (2026-09-07, #276/#278,
+  closes #275; released in v0.23.0). The circle, ellipse, wedge and
+  ring-sector fills and the circle and ellipse outlines each carried
+  their own 4x4 sub-sample grid -- 17 coverage levels, where a path
+  under NONZERO, text and simple strokes had used
+  `canvas.aa_area`'s accumulation at 256 since #171. They build their
+  outline as points now and go through the same rasterizer. On a
+  marker-sized disk the worst pixel goes from 17 levels of error to 3,
+  and supersampling the shape buys 3 against 1 -- nothing visible.
+
+  This came out of a question about whether dataviz_mojo still needed
+  its 3x supersample, which is 9x the pixels. Measuring it mark by
+  mark: for anything drawn as a path it bought nothing, because
+  dataviz had already moved closed marks to NONZERO; for bars it was
+  keeping a deliberate pixel snap crisp, which works at 1x too; and
+  for the circle and arc primitives it was compensating for exactly
+  this gap. A 2000-marker scatter costs 11.8ms supersampled 3x and
+  5.2ms at 1x on the new rasterizer, with better edges.
+
+  Speed moves both ways and the reason is worth keeping. Arcs and
+  rings got faster -- their old sampler tested every pixel of the
+  bounding box against the angle span, so a large pie wedge went
+  225 to 98us. Circles and ellipses got slower at 1x, 2000 markers
+  1758 to 4838us, because their sampler solved interior spans in
+  closed form and allocated nothing where the accumulation allocates
+  an edge table and an accumulator per call. About ten allocations per
+  marker against none: allocation, not arithmetic, and pooling the
+  edge table would recover it.
+
+  The stroked ellipse changed shape, deliberately. It drew the band
+  between the concentric ellipses `(rx-w/2, ry-w/2)` and
+  `(rx+w/2, ry+w/2)`, which its own docstring said is `width` wide
+  only at the four axis extremes. `SvgCanvas.draw_ellipse_aa` was
+  already emitting `<ellipse stroke-width>`, an SVG constant-width
+  stroke, so the same `DrawTarget` call drew one shape through the
+  raster backend and another through the vector one -- the single
+  thing the trait exists to prevent. It is a real stroke now.
+
+  Five tests had been asserting the sampler's own artifacts and now
+  assert areas derived independently, by integration for the fills and
+  by measuring each sample's distance to the curve for the ellipse
+  stroke. The clearest: a pixel whose far corner sits outside a disk
+  was asserted fully covered, true only because all sixteen of its
+  sub-samples were inside. 251, not 255.
+
+  Two things this pass got wrong before getting right, both worth the
+  record. The first measurement of "is supersampling still needed"
+  compared 1x against a 16x reference and found large errors
+  everywhere; the reference was built by scaling coordinates rather
+  than through the canvas transform, so it was half a pixel off, and
+  the `downsample` docstring already documents the
+  `(f-1)/2` translate that fixes it. The second, after that: 46
+  pixels still differed badly, all at a wedge's tip -- because the
+  test built the wedge with `move_to(center)` then `arc_to`, and
+  `arc_to`'s contract is that the current point is already the arc's
+  start, so the first edge cut the corner. Both were the test's fault,
+  not the library's, and both looked exactly like a library defect
+  until located.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
