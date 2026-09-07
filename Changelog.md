@@ -1883,6 +1883,21 @@ this file came out of for the honest version of "why these names."
   to the scan, silently, and the tests assert that by comparing every
   one of those against the database a scan produces.
 
+  macOS CI caught the bug the Linux tests could not. The unescape half
+  of the record format walked the field's bytes and rebuilt each one
+  through `chr`, which turns a UTF-8 path into one character per byte;
+  `/System/Library/Fonts` holds Japanese filenames
+  (`ヒラギノ丸ゴ ProN W4.ttc`), so a cached database there pointed at
+  paths that did not exist, and the scan test failed on the first one
+  it tried to open. Walking codepoints fixes it -- every escape the
+  format introduces is ASCII, so only the text between them was ever
+  at risk. The lesson is the test, not the fix: the round trip now
+  runs over Japanese, Arabic and Latin-1 as well as the tab, newline
+  and backslash cases, and was checked load-bearing by restoring the
+  byte walk and watching it fail. No font installed on the Linux
+  machine had a non-ASCII filename, which is the whole reason it took
+  a second platform to see.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
