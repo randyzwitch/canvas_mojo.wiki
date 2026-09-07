@@ -1959,6 +1959,39 @@ this file came out of for the honest version of "why these names."
 
 ## Bugs found and fixed along the way
 
+- **A stroke wider than twice its curve's radius punched a hole**
+  (found and fixed 2026-09-07, #279/#280, released in v0.23.0).
+  `stroke_path_aa` offsets a closed path both ways and lets nonzero
+  empty the gap between the two rings. Past the radius of curvature
+  the inner offset passes through the center and comes out the other
+  side: offset a radius-8 circle inward by 15 and the result is a
+  radius-7 circle, wound the same way and simple at every vertex,
+  which then subtracts a disk lying entirely within half a width of
+  the curve. A circle stroked wider than its diameter came out
+  hollow.
+
+  Nothing local is wrong, so the check asks what the ring encloses
+  instead: inside a real hole every point is farther than half the
+  width from the curve, so a ring whose centroid is nearer is
+  spurious, and that stroke takes the union of segment quads and
+  joint disks. The alternative test -- does the offset self-intersect
+  anywhere -- would have been wrong: an ellipse 100x30 stroked 24
+  wide inverts only at the major-axis ends while its hole in the
+  middle is real, and that case is now a test.
+
+  Found while converting the stroked circle for #275, and filed first
+  as a seam bug: I had measured a stroked circle and a stroked
+  ellipse in one canvas and read a run of bad pixels at x=45 as the
+  circle's rightmost point, where it was the ellipse's leftmost. That
+  issue was retracted with the evidence -- a stroked closed path
+  matches a 16x reference to within 1 level of 255, so there is no
+  seam problem -- and the real defect filed in its place. The
+  regression test needed the same care: built with `arc_to` it passed
+  without the fix, because an `arc_to` circle samples densely enough
+  that a vertex trips the simplicity check by itself; it has to be
+  built with `ellipse` to reach the smooth ring where nothing looks
+  wrong.
+
 Worth keeping visible rather than just folded silently into the diff:
 
 - **`SvgCanvas`'s raw `String(Float64)` coordinates could differ by 1
