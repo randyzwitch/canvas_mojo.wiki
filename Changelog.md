@@ -10,6 +10,10 @@ plan for what's still ahead — see [Backlog](Backlog) for that.
 No external reference API this tracks against — see the conversation
 this file came out of for the honest version of "why these names."
 
+## Changes under review — September 7, 2026
+
+- **Alpha-correct downsampling ([PR #308](https://github.com/randyzwitch/canvas_mojo/pull/308), issue #283).** Straight RGB averaging gives `(64, 0, 0, 64)` for one opaque red sample and three transparent samples, darkening a layer edge. Weighting color by the unrounded source-alpha sum gives `(255, 0, 0, 64)` instead. Alpha is averaged separately; blocks whose rounded alpha is zero become transparent black. Factor 1 remains an exact independent copy so hidden RGB is preserved for a no-op. This correctness branch is separate from SIMD optimization so the output contract is reviewable on its own. All 779 tests in its current task passed, including the existing goldens without regeneration; red circles were also rendered on black and white backgrounds for inspection. This entry records a proposed change, not a merged release.
+
 ## Done
 
 - **`color.mojo`** — `Color` (RGBA8) + `blend_over` (src-over alpha
