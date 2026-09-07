@@ -1779,8 +1779,13 @@ this file came out of for the honest version of "why these names."
   discovery: a thousand entries under the font directories, each a
   `stat` or a `realpath` and every font file opened and read at three
   offsets. Both halves are now banded across cores, the walk level by
-  level. 20-40ms to 7-15ms; the syscalls do not scale the way
-  arithmetic does.
+  level. Measured in a warm process, 20-40ms to 7-15ms; the syscalls
+  do not scale the way arithmetic does. dataviz_mojo measured it the
+  stricter way, four fresh caches in one process: the first is
+  unchanged at about 20ms, since it also pays the worker-pool startup
+  and the cold file reads, and the later ones go 19ms to 12ms. The
+  release notes say the latter; the headline "2 to 3x" in the PR was
+  the warm-process number.
 
   The gradient path fill's paint pass intersects each row with the
   canvas and clip once and writes through `write_pixel`, as the
