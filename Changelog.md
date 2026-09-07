@@ -1957,6 +1957,58 @@ this file came out of for the honest version of "why these names."
   not the library's, and both looked exactly like a library defect
   until located.
 
+- **Closed-form pixel coverage for small circles and ellipses**
+  (2026-09-07, #282, released in v0.23.1). v0.23.0 gave every circle
+  exact-area coverage by flattening it to a polygon and handing that
+  to the general rasterizer, which allocates an edge table and an
+  accumulator per call. dataviz_mojo measured what that costs at the
+  radii charts actually use: 4.8x the old sampler at r=1.5, 2.3x at
+  r=4, and a 100,000-point scatter 65% slower (#281). Their question
+  was whether the per-call allocation was recoverable, and they
+  offered the obvious shape for it -- a caller-supplied scratch
+  threaded through like `FontCache`.
+
+  Profiling said no. Of 1.65us per call at r=1.5, the point list is
+  0.29, the edge table 0.38 and the rasterizer 0.98: removing every
+  allocation still leaves more than the whole 0.35us call it
+  replaced. Pooling would have bought half the overhead and cost an
+  API change.
+
+  What works is not needing the machinery. The area a disk shares
+  with a pixel has a closed form -- integrate `sqrt(r^2 - x^2)`,
+  capped at the pixel's height, across its width, and the
+  antiderivative is elementary -- and an axis-aligned ellipse is the
+  same integral after scaling x by 1/rx and y by 1/ry, which takes it
+  to the unit disk and the pixel to another rectangle. Checked
+  against numeric integration over 300 random pixel/radius pairs
+  before any of it was written in Mojo: worst error 0.0003 px^2,
+  where one level of 255 is 0.0039.
+
+  Both routes now exist and agree to within a level, so the threshold
+  is purely about cost: the closed form allocates nothing and pays a
+  `sqrt`/`asin` pair per pixel edge, the polygon allocates once and
+  then only does arithmetic. Timed against each other the closed form
+  is 0.91x the polygon at r=6, 1.14x at r=8, 1.94x at r=18, so seven
+  is the crossover. Markers went 4960 to 3162us, small ellipses 5840
+  to 3978, and accuracy improved again -- a disk's worst pixel from
+  2-4 levels to 1 -- because nothing is flattened.
+
+  Two attempts along the way that measured worse, both for the same
+  reason. Carrying a running cumulative along each row so neighbours
+  share a boundary evaluation should have halved the transcendentals;
+  it cost 60% instead, because reaching every pixel in the row meant
+  giving up the cheap corner tests that skip most of them. The first
+  ellipse version made the same mistake by omitting those tests and
+  came out 11% slower than the polygon it replaced. The lesson is
+  that on shapes this small the skipping is worth more than the
+  arithmetic it skips.
+
+  What it does not fix, which the release notes say plainly: exact
+  coverage is more work than sixteen distance tests and that part is
+  not recoverable, and radii above the threshold are unchanged, so a
+  caller supersampling 3x sees nothing. The gain is at 1x, which is
+  where the exact coverage was supposed to let them get to.
+
 ## Bugs found and fixed along the way
 
 - **A stroke wider than twice its curve's radius punched a hole**
