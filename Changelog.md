@@ -1793,6 +1793,26 @@ this file came out of for the honest version of "why these names."
   large curved path stays at 8x the area resolve's per-cell cost,
   since the rule needs the discrete winding per sample.
 
+- **Docs for coding agents: `AGENTS.md`, `llms.txt`, a skill**
+  (2026-09-06). Three files in the three places the tools look.
+  `AGENTS.md` is the operational digest for working on the code --
+  what to run, where things are, the rules not in the code, the Mojo
+  1.0 traps that each cost a compile cycle until known, the
+  concurrency hazards, how to measure here, how to look at output --
+  written from a day of an agent hitting each of them; `CLAUDE.md`
+  points at it, since the cross-tool convention is the one worth
+  maintaining. `llms.txt` at the site root is the whole public API on
+  one page for a project building against the library: a hand-written
+  introduction with recipes that run, then a digest generated from
+  the sources by `scripts/gen_llms_txt.mojo` -- from the source text
+  rather than `mojo doc`'s JSON because the standard library has no
+  JSON parser and the tooling stays in Mojo. `skills/canvas-mojo/`
+  is the same knowledge as a skill in the open `SKILL.md` format,
+  which Claude Code and the other agent tools install. An MCP server
+  was considered and deferred: it is the one piece that reaches a
+  chat client with no shell, and it means running Mojo somewhere,
+  so it waits for a request.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
