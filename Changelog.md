@@ -1826,6 +1826,21 @@ this file came out of for the honest version of "why these names."
   chat client with no shell, and it means running Mojo somewhere,
   so it waits for a request.
 
+- **A bench reference and `bench-check`** (2026-09-07, #273). The
+  survey only ever compared rows with each other, so a row that
+  doubled in a release looked like the number -- which is how #251's
+  2.3x on large nonzero fills lived from 0.19.0 to 0.20.1 (see the
+  #265 entry). `benchmarks/reference.txt` now records every row's time
+  on a named machine, the faster of two runs, and `pixi run bench-check`
+  runs the survey twice, keeps each row's faster time, and fails on
+  any row more than 1.5x slower. Best-of-two is stable to 5% on every
+  row back to back, which is why 1.5x is a safe line: the swing this
+  suite shows between single runs on parallel rows is 20%, and the
+  regression to catch was 2.3x. The reference is keyed to the machine
+  (CPU model and thread count); elsewhere the check reports that and
+  passes, since the numbers do not carry across hardware and a CI
+  runner's would need its own reference. It is a release step now.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
