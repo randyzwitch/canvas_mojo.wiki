@@ -1530,7 +1530,15 @@ this file came out of for the honest version of "why these names."
   taking 920us inside the real call against 290us on its own: the
   resolve's 64 bands had pulled the accumulator's lines into their
   caches, and the next call's deposit -- once, on the main thread --
-  paid a coherence miss reclaiming each one. `canvas.aa_area` now
+  paid a coherence miss reclaiming each one. That is what #251 had
+  introduced in 0.19.0 by banding the resolve while the deposit stayed
+  serial: dataviz_mojo's bisect (dataviz #329, a 10,000-ribbon sankey
+  on one dataviz commit across canvas versions) puts large nonzero
+  fills at 1.6s on 0.18.1, 3.8s on 0.19.0, flat through 0.20.1, and
+  1.07s on 0.21.0 -- a 2.3x regression that lived for four releases
+  because the bench row that would have caught it, "fill_path_aa
+  large 39-curve (nonzero)", is only ever compared within one run,
+  never across versions. `canvas.aa_area` now
   finds each row's span first (`_row_spans`, a walk over the edges
   that keeps only the columns), which sizes the work before it is
   done, decides the banding and tells each band what to zero; each
