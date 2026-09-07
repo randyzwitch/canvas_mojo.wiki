@@ -1841,6 +1841,48 @@ this file came out of for the honest version of "why these names."
   passes, since the numbers do not carry across hardware and a CI
   runner's would need its own reference. It is a release step now.
 
+- **The font database persists to disk** (2026-09-07, #274, closes
+  #272). dataviz_mojo measured a chart's fixed cost and found the
+  largest single item was not drawing but enumerating fonts: about
+  21 ms on the first text call of every process, for a table that is
+  the same on every run until someone installs or removes a font.
+  `FontDatabase()` now reads that table from
+  `$XDG_CACHE_HOME/canvas_mojo/fonts.txt` when one is valid and writes
+  one after a scan. A first chart with one text call goes from 17.8 ms
+  to 4.6 ms; the database itself from 17.4 ms to 1.8 ms.
+
+  The design point worth keeping is where the validation goes. The
+  first cut walked the directories, used what the walk visited to
+  build the key, then consulted the cache -- correct, and it saved
+  2.4 ms of 20, because the walk is most of what a scan costs. The
+  file has to carry its own directory list so the check is one `stat`
+  per directory (31 here, about 0.1 ms) and a hit skips the walk
+  entirely. Invalidation rides on the same list: installing or
+  removing a font changes the mtime of the directory holding it, and
+  creating or deleting a subdirectory changes its parent's, so either
+  rebuilds rather than silently missing the new font -- matplotlib's
+  well-known stale-`fontlist` failure, which keying on a version alone
+  does not prevent. `_CACHE_FORMAT` guards the other direction, a
+  change to what `_parse_face` reads, and stands in for the package
+  version, which an installed package cannot read at runtime since
+  there is no `pixi.toml` beside a `.mojopkg`.
+
+  Two things the standard library does not have shaped the rest. There
+  is no `rename`, so the write cannot be made atomic the usual way:
+  the record count goes in the header and an end marker on the last
+  line, a file cut short is discarded, and two processes racing simply
+  both scan with the last write winning. And `getenv` cannot tell an
+  unset variable from an empty one, while `/proc/self/environ` -- the
+  usual way to recover that -- does not exist on macOS and does not
+  reflect a `setenv` made by the running process, so
+  `CANVAS_MOJO_FONT_CACHE=off` disables the cache rather than an empty
+  value.
+
+  The cache is an accelerator and never a source of truth. Missing,
+  stale, truncated, corrupt, unreadable and unwritable each fall back
+  to the scan, silently, and the tests assert that by comparing every
+  one of those against the database a scan produces.
+
 ## Bugs found and fixed along the way
 
 Worth keeping visible rather than just folded silently into the diff:
