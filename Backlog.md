@@ -99,6 +99,25 @@ the Changelog, which has not caught up with them yet.
   the setting for `color_space` and otherwise leave it to the raster
   backend, which is the only place it can be guaranteed.
 
+- **A tiled renderer** (each worker owning a screen tile with an
+  L1-resident accumulator, instead of row bands), step 5 of #382.
+  Deliberately not built, from a measurement taken after the batch
+  landed (v0.29.0, 2026-09-10): pinning the whole process to the L3
+  slice that holds the canvas is still worth 1.7x-2x on a large single
+  shape (the r=250 disk 137 -> 82 us, the donut 73 -> 37) and
+  1.1x-1.4x on the chart-shaped batch rows (2,000 mixed disks 1,280 ->
+  917 at 32 pinned threads, 2,000 path markers 2,553 -> 1,813 on one
+  slice), but that gain is task *placement*: every worker sitting on
+  the slice the canvas lives in. A tile still writes the shared canvas,
+  and the accumulator locality a tile would add is what the per-band
+  scratch already provides. What would make it worth building: a
+  runtime way to place tasks on a chosen CCX (upstream), or a canvas
+  allocated across slices so no placement is wrong -- either of which
+  is a change to where the pixels live, not to how they are split.
+  The same run showed 32 pinned threads beating 64 unpinned on the
+  compute-bound batch rows, which is a worker-cap question, filed
+  separately.
+
 ## Explicitly out of scope for `canvas`
 
 Anything chart-shaped — axes, scales, legends, series types, figure
