@@ -98,7 +98,6 @@ the Changelog, which has not caught up with them yet.
   viewers mostly ignore the request; PDF has no such switch. Both keep
   the setting for `color_space` and otherwise leave it to the raster
   backend, which is the only place it can be guaranteed.
-
 - **A tiled renderer** (each worker owning a screen tile with an
   L1-resident accumulator, instead of row bands), step 5 of #382.
   Deliberately not built, from a measurement taken after the batch
