@@ -48,6 +48,23 @@ the Changelog, which has not caught up with them yet.
   constructor allocates uninitialized and lets each band first-touch
   its own rows (the #380 rule).
 
+  **A spike says the shape loses anyway, which is the real reason this
+  is deferred.** Taking only the two phases fusion replaces, on
+  identical pixel work: the current form -- one 16.5 MB intermediate
+  allocated, cleared and downsampled whole -- measured 2,716 us, and a
+  band-wise form -- a 2400x60 scratch cleared and downsampled per band,
+  30 bands, no copy back -- measured **5,952 us, 2.2x slower**. The
+  per-band overheads (a task group and an output allocation per
+  `downsample` call, a clear per band) cost far more than the
+  allocation churn they avoid, which is the same lesson as
+  `_MIN_PARALLEL_PIXELS` and `_read_local_bands`: many small parallel
+  calls lose to one large one. A real implementation would fuse inside
+  a single parallel pass with a thread-local scratch rather than
+  calling `downsample` per band, so the spike is not the last word --
+  but it means the design has to recover about 3.2 ms of overhead to
+  collect about 1.4 ms of allocation churn, and nothing measured so
+  far suggests it can.
+
   What would make it worth building: a consumer that has measured the
   gain end to end and wants it, rather than the ceiling above. The
   cheap way to get that number without committing this package to a
