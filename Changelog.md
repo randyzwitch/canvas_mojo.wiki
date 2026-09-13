@@ -7,9 +7,6 @@ that produced it. Written in the order things were built, for whoever
 original context. This is a record of decisions already made, not a
 plan for what's still ahead — see [Backlog](Backlog) for that.
 
-No external reference API this tracks against — see the conversation
-this file came out of for the honest version of "why these names."
-
 ## Changes under review — September 13, 2026
 
 - **A color per vertex, interpolated across each face ([PR #428](https://github.com/randyzwitch/canvas_mojo/pull/428), #426).** `fill_mesh_shaded` is `fill_mesh` with one color per vertex rather than per face: a smoothly shaded surface rather than a faceted one, which nothing here could draw before, since the gradients are one-dimensional and a triangle with three arbitrary corner colors is not a linear gradient. Built on the mesh rasterizer rather than beside it, which was the point of doing the flat mesh first: the edge functions it already walks are barycentric weights up to the face's area, each affine in (x, y), so a channel is a value at the box corner stepped by a constant per sub-sample -- four adds per sub-sample on top of what the flat path already does. Interpolation follows the canvas's color space, the rule source-over follows on the same canvas: corners go to linear light and each sub-sample is encoded back under LINEAR, so black to white reads 128 at the midpoint on an sRGB canvas and 188 on a linear one, and a smooth face agrees with the same face drawn as many flat ones at intermediate colors. A face whose corners share a color is byte-identical to `fill_mesh`'s.

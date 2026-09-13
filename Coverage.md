@@ -65,6 +65,7 @@ exports:
 | `geoshape` | `fill_path_aa` |
 | `boxplot`, `errorbar`, `errorband` (composite) | `fill_rect` + `draw_line_aa` |
 | `point` with a non-circular shape | `fill_path_aa`, no symbol vocabulary |
+| surface (not a Vega-Lite mark; 3D surface and heightmap plots) | `fill_mesh`, `fill_mesh_shaded` |
 
 The vocabulary is covered, and the two dominant corpus types — bar and
 line — land on the two cheapest primitives in the package.

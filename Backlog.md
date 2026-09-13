@@ -8,14 +8,6 @@ built and the reasoning behind it, see [Changelog](Changelog).
 
 ## Deferred on purpose, not forgotten
 
-Two entries have left this list by being built rather than by being
-reconsidered: **non-rectangular clipping**, now
-`Canvas.push_clip_path` (an antialiased coverage mask, nested and
-intersected, with `pop_clip_path` to match), and **canvas-to-canvas
-compositing**, now `canvas.compose.draw_canvas` (offset, clip-aware,
-with an optional layer opacity). Both are in the source rather than
-the Changelog, which has not caught up with them yet.
-
 - **`UnsafePointer`-backed buffer** instead of `List[UInt8]` — a
   performance path, not a correctness one. This item's own condition
   was "don't reach for it before profiling says the `List`
@@ -75,12 +67,6 @@ the Changelog, which has not caught up with them yet.
   a rect whose edges carry partial coverage: that is `Path.rect` with
   `fill_path_aa` today, and a dedicated primitive is worth building
   only if that route measures as a cost in a real chart.
-- **Progressive JPEG** (`read_jpeg` raises on SOF2). Baseline covers
-  what cameras and most encoders write by default; progressive needs
-  a coefficient buffer for the whole image and the spectral-selection
-  and successive-approximation passes on top of it, roughly the size
-  of the baseline decoder again. Worth building when a caller has a
-  progressive file in hand, not before.
 - **CFF subsetting in `PdfCanvas`**. A CFF-flavored OpenType font is
   embedded whole (`FontFile3`), which is correct but adds the entire
   file per document -- a few hundred kilobytes for a Nimbus face --
@@ -117,12 +103,37 @@ the Changelog, which has not caught up with them yet.
   compute-bound batch rows, which is a worker-cap question, filed
   separately.
 
+- **Depth buffering for meshes.** `fill_mesh` draws faces in the
+  order given, which is the painter's algorithm a depth-sorted surface
+  relies on. Intersecting surfaces, and faces that cross each other in
+  depth, have no correct draw order under it. A z-buffer would fix
+  that and every static plotting library lives without one, because it
+  brings the seam problem back in a harder form: a depth test needs
+  edge ownership of a different kind, a top-left rule on a
+  non-anti-aliased triangle fill, which is a second rasterizer beside
+  the mesh one rather than an extension of it. Worth building only for
+  a 3D scene with self-intersecting geometry, which a plot is not.
+- **A smooth-shaded mesh in `SvgCanvas`.** Mesh gradients are SVG 2
+  and no shipping browser renders them, so `fill_mesh_shaded` emits
+  each face flat at the mean of its corners there, the way every SVG
+  exporter does. Subdividing until the steps are sub-pixel multiplies
+  the face count by the square of the subdivision. Revisit when a
+  browser ships mesh gradients.
+
 ## Explicitly out of scope for `canvas`
 
 Anything chart-shaped — axes, scales, legends, series types, figure
 layout. That's a higher-level charting library's job, built on top of
 `canvas` and depending on it, never the reverse (see the repo root
 `README.md`).
+
+**A window, an input layer, a frame loop, or a GPU.** The package
+draws into buffers and files. What an interactive application or a
+game engine would need on top is a display surface, input, timing, a
+premultiplied-alpha pipeline for compositing-heavy frames, and blits
+that record into the batch; all of it is a layer above this one, and
+the parts that are rendering rather than glue are recorded as such
+here rather than left implicit.
 
 **Rich display integration** — a Julia/IPython-style `display()`
 protocol, so a `Canvas` renders inline in a notebook. Built once on a
@@ -137,13 +148,7 @@ wherever the protocol lives.
 
 ## Foundation review: is this enough to build a charting library on?
 
-Asked explicitly, not left implicit, at the end of a session spent
-working through every "somewhat open" problem until none were left
-that weren't either built or deliberately, documentedly deferred above
-(see this file's own git history / the conversation this came out of
-for the full trace): **yes.** What tipped this from "probably" to a
-documented "yes" this round: `canvas` can now fill *any* shape it can
-describe -- convex or not, self-intersecting or not, straight-edged or
+**Yes.** `canvas` can fill *any* shape it can describe -- convex or not, self-intersecting or not, straight-edged or
 curved, hard-edged or antialiased, flat or gradient-filled (linear or
 radial), correctly hole-punched or union-merged depending on winding
 rule -- which is the actual precondition for a higher-level charting
@@ -153,12 +158,13 @@ drop back down into raw pixel manipulation itself. Text can be
 measured, aligned, rotated, and multi-line-laid-out, and now its
 rotated footprint can be *known before drawing* (`measure_text_block`)
 -- exactly what axis-tick-label placement needs. Every deferred item
-above was considered and rejected for a concrete reason (usually:
-already directly expressible with what exists, or genuinely belongs
-one layer up in a charting library itself, which knows its own chart
-vocabulary), not because it ran out of turn budget -- if that kind of
-downstream work surfaces a real need for one of them, that's the
-signal to build it then, not a sign this review missed something.
+above was considered and rejected for a concrete reason, usually that
+it is already directly expressible with what exists or belongs one
+layer up in a charting library that knows its own vocabulary. A real
+need surfacing downstream is the signal to build one, and that is how
+the bulk markers, the batch, the supersampled region and the mesh
+arrived: each from a measured need in the charting library built on
+this package.
 
 That argument is made from capability alone -- `canvas` can draw
 anything a chart needs, therefore it's enough. [Coverage](Coverage)
@@ -168,8 +174,7 @@ against the mark vocabulary Vega-Lite independently settled on. Both
 agree with the conclusion here, which is worth more than either
 argument alone.
 
-That review did miss one thing, which is the useful part of having done
-it: an ellipse turned out to be the single primitive shape a
+The review did miss one thing: an ellipse turned out to be the single primitive shape a
 trait-targeting caller could not draw exactly, because
 `fill_path_aa` -- the escape hatch every other absent shape relies
 on -- can only approximate one. Both `fill_ellipse_aa` and
