@@ -44,7 +44,11 @@ accumulates SVG markup, and `PdfCanvas` (`canvas/vector/pdf.mojo`)
 accumulates PDF page content with embedded font subsets and images;
 neither does any anti-aliasing of its own, since a viewer rasterizes
 at whatever resolution it displays. All three implement `DrawTarget`
-(`canvas/vector/draw_target.mojo`).
+(`canvas/vector/draw_target.mojo`). A fourth conformer,
+`BoundsTarget` (`canvas/bounds.mojo`), draws nothing and keeps the
+union of what it was asked to draw, so a scene can be measured before
+a real target is sized to it: render once into it, read
+`ink_pixels()`, render again translated by minus the box's corner.
 
 The trait carries the drawing primitives a chart needs: rectangles,
 lines, circles, ellipses, arcs and ring sectors; bulk markers
