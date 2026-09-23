@@ -7,7 +7,9 @@ that produced it. Written in the order things were built, for whoever
 original context. This is a record of decisions already made, not a
 plan for what's still ahead — see [Backlog](Backlog) for that.
 
-## Changes under review — September 23, 2026
+## v0.41.0 — September 23, 2026
+
+- **PNG scanline length preflight ([PR #499](https://github.com/randyzwitch/canvas_mojo/pull/499)).** The release fuzz campaign found a small IDAT whose valid, large IHDR dimensions led the decoder to allocate a full-image buffer before discovering that the inflated scanlines were too short. A pixel-count cap alone does not stop that: a file can claim hundreds of millions of pixels while remaining under the cap. The plain-row unfilter now checks the full required byte count before allocating its output, and the Adam7 path totals all seven passes before allocating the final canvas. Two saved fuzz inputs pin both paths as errors rather than allocator aborts. The checked-read campaign then ran 13,571 batches with no findings.
 
 - **PDF text on a path and gradient-stop opacity.** `PdfCanvas.draw_text_on_path` reuses the raster backend's arc-length glyph placements, then emits one embedded-font glyph per PDF text matrix along the curve. The glyphs remain selectable, with the same ToUnicode mapping as straight text; glyphs whose centers fall beyond the path are omitted. Outlines would have been simpler to paint but would discard selection and extraction.
 
