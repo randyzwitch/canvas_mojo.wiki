@@ -74,11 +74,12 @@ built and the reasoning behind it, see [Changelog](Changelog).
   CFF program means rewriting its INDEX structures and charset, a
   separate job from the `glyf`/`loca` rebuild `pdf_font.mojo` does.
   Do it if PDF size with CFF fonts turns out to matter to someone.
-- **Color emoji and text on a path in `PdfCanvas`**. A color bitmap
-  glyph has no outline in the embedded program and draws nothing;
-  text on a path has no `DrawTarget` form and stays raster and SVG
-  only. Both are reachable through `text_outline`/`text_path` as
-  shapes today, which is what a chart needs of them.
+- **Color emoji in `PdfCanvas`**. A color bitmap glyph has no
+  outline in the embedded program and draws nothing. Raster output
+  supports the bitmap glyph; PDF support needs an image placement for
+  each such glyph alongside embedded-font text. Build it
+  when a chart needs emoji labels in a PDF, rather than approximating
+  them with monochrome outlines.
 - **Linear-light blending in `SvgCanvas` and `PdfCanvas`**. The SVG
   backend asks for it with `color-interpolation="linearRGB"` and
   viewers mostly ignore the request; PDF has no such switch. Both keep
